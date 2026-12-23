@@ -13,554 +13,738 @@ comments: 'Compact modular ODF rated up to 400G, 6 pull-out trays / up to 36 mod
 front-ports:
 - name: MPO1
   type: mpo
+  positions: 4
   rear_port: MPO1
   rear_port_position: 1
 - name: MPO2
   type: mpo
+  positions: 4
   rear_port: MPO2
   rear_port_position: 1
 - name: MPO3
   type: mpo
+  positions: 4
   rear_port: MPO3
   rear_port_position: 1
 - name: MPO4
   type: mpo
+  positions: 4
   rear_port: MPO4
   rear_port_position: 1
 - name: MPO5
   type: mpo
+  positions: 4
   rear_port: MPO5
   rear_port_position: 1
 - name: MPO6
   type: mpo
+  positions: 4
   rear_port: MPO6
   rear_port_position: 1
 - name: MPO7
   type: mpo
+  positions: 4
   rear_port: MPO7
   rear_port_position: 1
 - name: MPO8
   type: mpo
+  positions: 4
   rear_port: MPO8
   rear_port_position: 1
 - name: MPO9
   type: mpo
+  positions: 4
   rear_port: MPO9
   rear_port_position: 1
 - name: MPO10
   type: mpo
+  positions: 4
   rear_port: MPO10
   rear_port_position: 1
 - name: MPO11
   type: mpo
+  positions: 4
   rear_port: MPO11
   rear_port_position: 1
 - name: MPO12
   type: mpo
+  positions: 4
   rear_port: MPO12
   rear_port_position: 1
 - name: MPO13
   type: mpo
+  positions: 4
   rear_port: MPO13
   rear_port_position: 1
 - name: MPO14
   type: mpo
+  positions: 4
   rear_port: MPO14
   rear_port_position: 1
 - name: MPO15
   type: mpo
+  positions: 4
   rear_port: MPO15
   rear_port_position: 1
 - name: MPO16
   type: mpo
+  positions: 4
   rear_port: MPO16
   rear_port_position: 1
 - name: MPO17
   type: mpo
+  positions: 4
   rear_port: MPO17
   rear_port_position: 1
 - name: MPO18
   type: mpo
+  positions: 4
   rear_port: MPO18
   rear_port_position: 1
 - name: MPO19
   type: mpo
+  positions: 4
   rear_port: MPO19
   rear_port_position: 1
 - name: MPO20
   type: mpo
+  positions: 4
   rear_port: MPO20
   rear_port_position: 1
 - name: MPO21
   type: mpo
+  positions: 4
   rear_port: MPO21
   rear_port_position: 1
 - name: MPO22
   type: mpo
+  positions: 4
   rear_port: MPO22
   rear_port_position: 1
 - name: MPO23
   type: mpo
+  positions: 4
   rear_port: MPO23
   rear_port_position: 1
 - name: MPO24
   type: mpo
+  positions: 4
   rear_port: MPO24
   rear_port_position: 1
 - name: MPO25
   type: mpo
+  positions: 4
   rear_port: MPO25
   rear_port_position: 1
 - name: MPO26
   type: mpo
+  positions: 4
   rear_port: MPO26
   rear_port_position: 1
 - name: MPO27
   type: mpo
+  positions: 4
   rear_port: MPO27
   rear_port_position: 1
 - name: MPO28
   type: mpo
+  positions: 4
   rear_port: MPO28
   rear_port_position: 1
 - name: MPO29
   type: mpo
+  positions: 4
   rear_port: MPO29
   rear_port_position: 1
 - name: MPO30
   type: mpo
+  positions: 4
   rear_port: MPO30
   rear_port_position: 1
 - name: MPO31
   type: mpo
+  positions: 4
   rear_port: MPO31
   rear_port_position: 1
 - name: MPO32
   type: mpo
+  positions: 4
   rear_port: MPO32
   rear_port_position: 1
 - name: MPO33
   type: mpo
+  positions: 4
   rear_port: MPO33
   rear_port_position: 1
 - name: MPO34
   type: mpo
+  positions: 4
   rear_port: MPO34
   rear_port_position: 1
 - name: MPO35
   type: mpo
+  positions: 4
   rear_port: MPO35
   rear_port_position: 1
 - name: MPO36
   type: mpo
+  positions: 4
   rear_port: MPO36
   rear_port_position: 1
 - name: MPO37
   type: mpo
+  positions: 4
   rear_port: MPO37
   rear_port_position: 1
 - name: MPO38
   type: mpo
+  positions: 4
   rear_port: MPO38
   rear_port_position: 1
 - name: MPO39
   type: mpo
+  positions: 4
   rear_port: MPO39
   rear_port_position: 1
 - name: MPO40
   type: mpo
+  positions: 4
   rear_port: MPO40
   rear_port_position: 1
 - name: MPO41
   type: mpo
+  positions: 4
   rear_port: MPO41
   rear_port_position: 1
 - name: MPO42
   type: mpo
+  positions: 4
   rear_port: MPO42
   rear_port_position: 1
 - name: MPO43
   type: mpo
+  positions: 4
   rear_port: MPO43
   rear_port_position: 1
 - name: MPO44
   type: mpo
+  positions: 4
   rear_port: MPO44
   rear_port_position: 1
 - name: MPO45
   type: mpo
+  positions: 4
   rear_port: MPO45
   rear_port_position: 1
 - name: MPO46
   type: mpo
+  positions: 4
   rear_port: MPO46
   rear_port_position: 1
 - name: MPO47
   type: mpo
+  positions: 4
   rear_port: MPO47
   rear_port_position: 1
 - name: MPO48
   type: mpo
+  positions: 4
   rear_port: MPO48
   rear_port_position: 1
 - name: MPO49
   type: mpo
+  positions: 4
   rear_port: MPO49
   rear_port_position: 1
 - name: MPO50
   type: mpo
+  positions: 4
   rear_port: MPO50
   rear_port_position: 1
 - name: MPO51
   type: mpo
+  positions: 4
   rear_port: MPO51
   rear_port_position: 1
 - name: MPO52
   type: mpo
+  positions: 4
   rear_port: MPO52
   rear_port_position: 1
 - name: MPO53
   type: mpo
+  positions: 4
   rear_port: MPO53
   rear_port_position: 1
 - name: MPO54
   type: mpo
+  positions: 4
   rear_port: MPO54
   rear_port_position: 1
 - name: MPO55
   type: mpo
+  positions: 4
   rear_port: MPO55
   rear_port_position: 1
 - name: MPO56
   type: mpo
+  positions: 4
   rear_port: MPO56
   rear_port_position: 1
 - name: MPO57
   type: mpo
+  positions: 4
   rear_port: MPO57
   rear_port_position: 1
 - name: MPO58
   type: mpo
+  positions: 4
   rear_port: MPO58
   rear_port_position: 1
 - name: MPO59
   type: mpo
+  positions: 4
   rear_port: MPO59
   rear_port_position: 1
 - name: MPO60
   type: mpo
+  positions: 4
   rear_port: MPO60
   rear_port_position: 1
 - name: MPO61
   type: mpo
+  positions: 4
   rear_port: MPO61
   rear_port_position: 1
 - name: MPO62
   type: mpo
+  positions: 4
   rear_port: MPO62
   rear_port_position: 1
 - name: MPO63
   type: mpo
+  positions: 4
   rear_port: MPO63
   rear_port_position: 1
 - name: MPO64
   type: mpo
+  positions: 4
   rear_port: MPO64
   rear_port_position: 1
 - name: MPO65
   type: mpo
+  positions: 4
   rear_port: MPO65
   rear_port_position: 1
 - name: MPO66
   type: mpo
+  positions: 4
   rear_port: MPO66
   rear_port_position: 1
 - name: MPO67
   type: mpo
+  positions: 4
   rear_port: MPO67
   rear_port_position: 1
 - name: MPO68
   type: mpo
+  positions: 4
   rear_port: MPO68
   rear_port_position: 1
 - name: MPO69
   type: mpo
+  positions: 4
   rear_port: MPO69
   rear_port_position: 1
 - name: MPO70
   type: mpo
+  positions: 4
   rear_port: MPO70
   rear_port_position: 1
 - name: MPO71
   type: mpo
+  positions: 4
   rear_port: MPO71
   rear_port_position: 1
 - name: MPO72
   type: mpo
+  positions: 4
   rear_port: MPO72
   rear_port_position: 1
 - name: MPO73
   type: mpo
+  positions: 4
   rear_port: MPO73
   rear_port_position: 1
 - name: MPO74
   type: mpo
+  positions: 4
   rear_port: MPO74
   rear_port_position: 1
 - name: MPO75
   type: mpo
+  positions: 4
   rear_port: MPO75
   rear_port_position: 1
 - name: MPO76
   type: mpo
+  positions: 4
   rear_port: MPO76
   rear_port_position: 1
 - name: MPO77
   type: mpo
+  positions: 4
   rear_port: MPO77
   rear_port_position: 1
 - name: MPO78
   type: mpo
+  positions: 4
   rear_port: MPO78
   rear_port_position: 1
 - name: MPO79
   type: mpo
+  positions: 4
   rear_port: MPO79
   rear_port_position: 1
 - name: MPO80
   type: mpo
+  positions: 4
   rear_port: MPO80
   rear_port_position: 1
 - name: MPO81
   type: mpo
+  positions: 4
   rear_port: MPO81
   rear_port_position: 1
 - name: MPO82
   type: mpo
+  positions: 4
   rear_port: MPO82
   rear_port_position: 1
 - name: MPO83
   type: mpo
+  positions: 4
   rear_port: MPO83
   rear_port_position: 1
 - name: MPO84
   type: mpo
+  positions: 4
   rear_port: MPO84
   rear_port_position: 1
 - name: MPO85
   type: mpo
+  positions: 4
   rear_port: MPO85
   rear_port_position: 1
 - name: MPO86
   type: mpo
+  positions: 4
   rear_port: MPO86
   rear_port_position: 1
 - name: MPO87
   type: mpo
+  positions: 4
   rear_port: MPO87
   rear_port_position: 1
 - name: MPO88
   type: mpo
+  positions: 4
   rear_port: MPO88
   rear_port_position: 1
 - name: MPO89
   type: mpo
+  positions: 4
   rear_port: MPO89
   rear_port_position: 1
 - name: MPO90
   type: mpo
+  positions: 4
   rear_port: MPO90
   rear_port_position: 1
 - name: MPO91
   type: mpo
+  positions: 4
   rear_port: MPO91
   rear_port_position: 1
 - name: MPO92
   type: mpo
+  positions: 4
   rear_port: MPO92
   rear_port_position: 1
 rear-ports:
 - name: MPO1
   type: mpo
+  positions: 4
 - name: MPO2
   type: mpo
+  positions: 4
 - name: MPO3
   type: mpo
+  positions: 4
 - name: MPO4
   type: mpo
+  positions: 4
 - name: MPO5
   type: mpo
+  positions: 4
 - name: MPO6
   type: mpo
+  positions: 4
 - name: MPO7
   type: mpo
+  positions: 4
 - name: MPO8
   type: mpo
+  positions: 4
 - name: MPO9
   type: mpo
+  positions: 4
 - name: MPO10
   type: mpo
+  positions: 4
 - name: MPO11
   type: mpo
+  positions: 4
 - name: MPO12
   type: mpo
+  positions: 4
 - name: MPO13
   type: mpo
+  positions: 4
 - name: MPO14
   type: mpo
+  positions: 4
 - name: MPO15
   type: mpo
+  positions: 4
 - name: MPO16
   type: mpo
+  positions: 4
 - name: MPO17
   type: mpo
+  positions: 4
 - name: MPO18
   type: mpo
+  positions: 4
 - name: MPO19
   type: mpo
+  positions: 4
 - name: MPO20
   type: mpo
+  positions: 4
 - name: MPO21
   type: mpo
+  positions: 4
 - name: MPO22
   type: mpo
+  positions: 4
 - name: MPO23
   type: mpo
+  positions: 4
 - name: MPO24
   type: mpo
+  positions: 4
 - name: MPO25
   type: mpo
+  positions: 4
 - name: MPO26
   type: mpo
+  positions: 4
 - name: MPO27
   type: mpo
+  positions: 4
 - name: MPO28
   type: mpo
+  positions: 4
 - name: MPO29
   type: mpo
+  positions: 4
 - name: MPO30
   type: mpo
+  positions: 4
 - name: MPO31
   type: mpo
+  positions: 4
 - name: MPO32
   type: mpo
+  positions: 4
 - name: MPO33
   type: mpo
+  positions: 4
 - name: MPO34
   type: mpo
+  positions: 4
 - name: MPO35
   type: mpo
+  positions: 4
 - name: MPO36
   type: mpo
+  positions: 4
 - name: MPO37
   type: mpo
+  positions: 4
 - name: MPO38
   type: mpo
+  positions: 4
 - name: MPO39
   type: mpo
+  positions: 4
 - name: MPO40
   type: mpo
+  positions: 4
 - name: MPO41
   type: mpo
+  positions: 4
 - name: MPO42
   type: mpo
+  positions: 4
 - name: MPO43
   type: mpo
+  positions: 4
 - name: MPO44
   type: mpo
+  positions: 4
 - name: MPO45
   type: mpo
+  positions: 4
 - name: MPO46
   type: mpo
+  positions: 4
 - name: MPO47
   type: mpo
+  positions: 4
 - name: MPO48
   type: mpo
+  positions: 4
 - name: MPO49
   type: mpo
+  positions: 4
 - name: MPO50
   type: mpo
+  positions: 4
 - name: MPO51
   type: mpo
+  positions: 4
 - name: MPO52
   type: mpo
+  positions: 4
 - name: MPO53
   type: mpo
+  positions: 4
 - name: MPO54
   type: mpo
+  positions: 4
 - name: MPO55
   type: mpo
+  positions: 4
 - name: MPO56
   type: mpo
+  positions: 4
 - name: MPO57
   type: mpo
+  positions: 4
 - name: MPO58
   type: mpo
+  positions: 4
 - name: MPO59
   type: mpo
+  positions: 4
 - name: MPO60
   type: mpo
+  positions: 4
 - name: MPO61
   type: mpo
+  positions: 4
 - name: MPO62
   type: mpo
+  positions: 4
 - name: MPO63
   type: mpo
+  positions: 4
 - name: MPO64
   type: mpo
+  positions: 4
 - name: MPO65
   type: mpo
+  positions: 4
 - name: MPO66
   type: mpo
+  positions: 4
 - name: MPO67
   type: mpo
+  positions: 4
 - name: MPO68
   type: mpo
+  positions: 4
 - name: MPO69
   type: mpo
+  positions: 4
 - name: MPO70
   type: mpo
+  positions: 4
 - name: MPO71
   type: mpo
+  positions: 4
 - name: MPO72
   type: mpo
+  positions: 4
 - name: MPO73
   type: mpo
+  positions: 4
 - name: MPO74
   type: mpo
+  positions: 4
 - name: MPO75
   type: mpo
+  positions: 4
 - name: MPO76
   type: mpo
+  positions: 4
 - name: MPO77
   type: mpo
+  positions: 4
 - name: MPO78
   type: mpo
+  positions: 4
 - name: MPO79
   type: mpo
+  positions: 4
 - name: MPO80
   type: mpo
+  positions: 4
 - name: MPO81
   type: mpo
+  positions: 4
 - name: MPO82
   type: mpo
+  positions: 4
 - name: MPO83
   type: mpo
+  positions: 4
 - name: MPO84
   type: mpo
+  positions: 4
 - name: MPO85
   type: mpo
+  positions: 4
 - name: MPO86
   type: mpo
+  positions: 4
 - name: MPO87
   type: mpo
+  positions: 4
 - name: MPO88
   type: mpo
+  positions: 4
 - name: MPO89
   type: mpo
+  positions: 4
 - name: MPO90
   type: mpo
+  positions: 4
 - name: MPO91
   type: mpo
+  positions: 4
 - name: MPO92
   type: mpo
+  positions: 4

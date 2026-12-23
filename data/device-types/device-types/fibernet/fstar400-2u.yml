@@ -11,652 +11,688 @@ comments: 'Compact modular ODF rated up to 400G, 6 pull-out trays / up to 36 mod
   LC-MTP configuration: 144 LC Duplex front ports break out to 36 MTP/MPO rear trunk
   ports (4 LC per MTP, 288 fibers total). Passive, 0W power draw. Packed weight.'
 front-ports:
-- name: LC1
+- name: 1A-1
   type: lc
   rear_port: MPO1
   rear_port_position: 1
-- name: LC2
+- name: 1A-2
   type: lc
   rear_port: MPO1
   rear_port_position: 2
-- name: LC3
+- name: 1A-3
   type: lc
   rear_port: MPO1
   rear_port_position: 3
-- name: LC4
+- name: 1A-4
   type: lc
   rear_port: MPO1
   rear_port_position: 4
-- name: LC5
+- name: 1B-1
   type: lc
   rear_port: MPO2
   rear_port_position: 1
-- name: LC6
+- name: 1B-2
   type: lc
   rear_port: MPO2
   rear_port_position: 2
-- name: LC7
+- name: 1B-3
   type: lc
   rear_port: MPO2
   rear_port_position: 3
-- name: LC8
+- name: 1B-4
   type: lc
   rear_port: MPO2
   rear_port_position: 4
-- name: LC9
+- name: 1C-1
   type: lc
   rear_port: MPO3
   rear_port_position: 1
-- name: LC10
+- name: 1C-2
   type: lc
   rear_port: MPO3
   rear_port_position: 2
-- name: LC11
+- name: 1C-3
   type: lc
   rear_port: MPO3
   rear_port_position: 3
-- name: LC12
+- name: 1C-4
   type: lc
   rear_port: MPO3
   rear_port_position: 4
-- name: LC13
+- name: 1D-1
   type: lc
   rear_port: MPO4
   rear_port_position: 1
-- name: LC14
+- name: 1D-2
   type: lc
   rear_port: MPO4
   rear_port_position: 2
-- name: LC15
+- name: 1D-3
   type: lc
   rear_port: MPO4
   rear_port_position: 3
-- name: LC16
+- name: 1D-4
   type: lc
   rear_port: MPO4
   rear_port_position: 4
-- name: LC17
+- name: 2A-1
   type: lc
   rear_port: MPO5
   rear_port_position: 1
-- name: LC18
+- name: 2A-2
   type: lc
   rear_port: MPO5
   rear_port_position: 2
-- name: LC19
+- name: 2A-3
   type: lc
   rear_port: MPO5
   rear_port_position: 3
-- name: LC20
+- name: 2A-4
   type: lc
   rear_port: MPO5
   rear_port_position: 4
-- name: LC21
+- name: 2B-1
   type: lc
   rear_port: MPO6
   rear_port_position: 1
-- name: LC22
+- name: 2B-2
   type: lc
   rear_port: MPO6
   rear_port_position: 2
-- name: LC23
+- name: 2B-3
   type: lc
   rear_port: MPO6
   rear_port_position: 3
-- name: LC24
+- name: 2B-4
   type: lc
   rear_port: MPO6
   rear_port_position: 4
-- name: LC25
+- name: 2C-1
   type: lc
   rear_port: MPO7
   rear_port_position: 1
-- name: LC26
+- name: 2C-2
   type: lc
   rear_port: MPO7
   rear_port_position: 2
-- name: LC27
+- name: 2C-3
   type: lc
   rear_port: MPO7
   rear_port_position: 3
-- name: LC28
+- name: 2C-4
   type: lc
   rear_port: MPO7
   rear_port_position: 4
-- name: LC29
+- name: 2D-1
   type: lc
   rear_port: MPO8
   rear_port_position: 1
-- name: LC30
+- name: 2D-2
   type: lc
   rear_port: MPO8
   rear_port_position: 2
-- name: LC31
+- name: 2D-3
   type: lc
   rear_port: MPO8
   rear_port_position: 3
-- name: LC32
+- name: 2D-4
   type: lc
   rear_port: MPO8
   rear_port_position: 4
-- name: LC33
+- name: 3A-1
   type: lc
   rear_port: MPO9
   rear_port_position: 1
-- name: LC34
+- name: 3A-2
   type: lc
   rear_port: MPO9
   rear_port_position: 2
-- name: LC35
+- name: 3A-3
   type: lc
   rear_port: MPO9
   rear_port_position: 3
-- name: LC36
+- name: 3A-4
   type: lc
   rear_port: MPO9
   rear_port_position: 4
-- name: LC37
+- name: 3B-1
   type: lc
   rear_port: MPO10
   rear_port_position: 1
-- name: LC38
+- name: 3B-2
   type: lc
   rear_port: MPO10
   rear_port_position: 2
-- name: LC39
+- name: 3B-3
   type: lc
   rear_port: MPO10
   rear_port_position: 3
-- name: LC40
+- name: 3B-4
   type: lc
   rear_port: MPO10
   rear_port_position: 4
-- name: LC41
+- name: 3C-1
   type: lc
   rear_port: MPO11
   rear_port_position: 1
-- name: LC42
+- name: 3C-2
   type: lc
   rear_port: MPO11
   rear_port_position: 2
-- name: LC43
+- name: 3C-3
   type: lc
   rear_port: MPO11
   rear_port_position: 3
-- name: LC44
+- name: 3C-4
   type: lc
   rear_port: MPO11
   rear_port_position: 4
-- name: LC45
+- name: 3D-1
   type: lc
   rear_port: MPO12
   rear_port_position: 1
-- name: LC46
+- name: 3D-2
   type: lc
   rear_port: MPO12
   rear_port_position: 2
-- name: LC47
+- name: 3D-3
   type: lc
   rear_port: MPO12
   rear_port_position: 3
-- name: LC48
+- name: 3D-4
   type: lc
   rear_port: MPO12
   rear_port_position: 4
-- name: LC49
+- name: 4A-1
   type: lc
   rear_port: MPO13
   rear_port_position: 1
-- name: LC50
+- name: 4A-2
   type: lc
   rear_port: MPO13
   rear_port_position: 2
-- name: LC51
+- name: 4A-3
   type: lc
   rear_port: MPO13
   rear_port_position: 3
-- name: LC52
+- name: 4A-4
   type: lc
   rear_port: MPO13
   rear_port_position: 4
-- name: LC53
+- name: 4B-1
   type: lc
   rear_port: MPO14
   rear_port_position: 1
-- name: LC54
+- name: 4B-2
   type: lc
   rear_port: MPO14
   rear_port_position: 2
-- name: LC55
+- name: 4B-3
   type: lc
   rear_port: MPO14
   rear_port_position: 3
-- name: LC56
+- name: 4B-4
   type: lc
   rear_port: MPO14
   rear_port_position: 4
-- name: LC57
+- name: 4C-1
   type: lc
   rear_port: MPO15
   rear_port_position: 1
-- name: LC58
+- name: 4C-2
   type: lc
   rear_port: MPO15
   rear_port_position: 2
-- name: LC59
+- name: 4C-3
   type: lc
   rear_port: MPO15
   rear_port_position: 3
-- name: LC60
+- name: 4C-4
   type: lc
   rear_port: MPO15
   rear_port_position: 4
-- name: LC61
+- name: 4D-1
   type: lc
   rear_port: MPO16
   rear_port_position: 1
-- name: LC62
+- name: 4D-2
   type: lc
   rear_port: MPO16
   rear_port_position: 2
-- name: LC63
+- name: 4D-3
   type: lc
   rear_port: MPO16
   rear_port_position: 3
-- name: LC64
+- name: 4D-4
   type: lc
   rear_port: MPO16
   rear_port_position: 4
-- name: LC65
+- name: 5A-1
   type: lc
   rear_port: MPO17
   rear_port_position: 1
-- name: LC66
+- name: 5A-2
   type: lc
   rear_port: MPO17
   rear_port_position: 2
-- name: LC67
+- name: 5A-3
   type: lc
   rear_port: MPO17
   rear_port_position: 3
-- name: LC68
+- name: 5A-4
   type: lc
   rear_port: MPO17
   rear_port_position: 4
-- name: LC69
+- name: 5B-1
   type: lc
   rear_port: MPO18
   rear_port_position: 1
-- name: LC70
+- name: 5B-2
   type: lc
   rear_port: MPO18
   rear_port_position: 2
-- name: LC71
+- name: 5B-3
   type: lc
   rear_port: MPO18
   rear_port_position: 3
-- name: LC72
+- name: 5B-4
   type: lc
   rear_port: MPO18
   rear_port_position: 4
-- name: LC73
+- name: 5C-1
   type: lc
   rear_port: MPO19
   rear_port_position: 1
-- name: LC74
+- name: 5C-2
   type: lc
   rear_port: MPO19
   rear_port_position: 2
-- name: LC75
+- name: 5C-3
   type: lc
   rear_port: MPO19
   rear_port_position: 3
-- name: LC76
+- name: 5C-4
   type: lc
   rear_port: MPO19
   rear_port_position: 4
-- name: LC77
+- name: 5D-1
   type: lc
   rear_port: MPO20
   rear_port_position: 1
-- name: LC78
+- name: 5D-2
   type: lc
   rear_port: MPO20
   rear_port_position: 2
-- name: LC79
+- name: 5D-3
   type: lc
   rear_port: MPO20
   rear_port_position: 3
-- name: LC80
+- name: 5D-4
   type: lc
   rear_port: MPO20
   rear_port_position: 4
-- name: LC81
+- name: 6A-1
   type: lc
   rear_port: MPO21
   rear_port_position: 1
-- name: LC82
+- name: 6A-2
   type: lc
   rear_port: MPO21
   rear_port_position: 2
-- name: LC83
+- name: 6A-3
   type: lc
   rear_port: MPO21
   rear_port_position: 3
-- name: LC84
+- name: 6A-4
   type: lc
   rear_port: MPO21
   rear_port_position: 4
-- name: LC85
+- name: 6B-1
   type: lc
   rear_port: MPO22
   rear_port_position: 1
-- name: LC86
+- name: 6B-2
   type: lc
   rear_port: MPO22
   rear_port_position: 2
-- name: LC87
+- name: 6B-3
   type: lc
   rear_port: MPO22
   rear_port_position: 3
-- name: LC88
+- name: 6B-4
   type: lc
   rear_port: MPO22
   rear_port_position: 4
-- name: LC89
+- name: 6C-1
   type: lc
   rear_port: MPO23
   rear_port_position: 1
-- name: LC90
+- name: 6C-2
   type: lc
   rear_port: MPO23
   rear_port_position: 2
-- name: LC91
+- name: 6C-3
   type: lc
   rear_port: MPO23
   rear_port_position: 3
-- name: LC92
+- name: 6C-4
   type: lc
   rear_port: MPO23
   rear_port_position: 4
-- name: LC93
+- name: 6D-1
   type: lc
   rear_port: MPO24
   rear_port_position: 1
-- name: LC94
+- name: 6D-2
   type: lc
   rear_port: MPO24
   rear_port_position: 2
-- name: LC95
+- name: 6D-3
   type: lc
   rear_port: MPO24
   rear_port_position: 3
-- name: LC96
+- name: 6D-4
   type: lc
   rear_port: MPO24
   rear_port_position: 4
-- name: LC97
+- name: 7A-1
   type: lc
   rear_port: MPO25
   rear_port_position: 1
-- name: LC98
+- name: 7A-2
   type: lc
   rear_port: MPO25
   rear_port_position: 2
-- name: LC99
+- name: 7A-3
   type: lc
   rear_port: MPO25
   rear_port_position: 3
-- name: LC100
+- name: 7A-4
   type: lc
   rear_port: MPO25
   rear_port_position: 4
-- name: LC101
+- name: 7B-1
   type: lc
   rear_port: MPO26
   rear_port_position: 1
-- name: LC102
+- name: 7B-2
   type: lc
   rear_port: MPO26
   rear_port_position: 2
-- name: LC103
+- name: 7B-3
   type: lc
   rear_port: MPO26
   rear_port_position: 3
-- name: LC104
+- name: 7B-4
   type: lc
   rear_port: MPO26
   rear_port_position: 4
-- name: LC105
+- name: 7C-1
   type: lc
   rear_port: MPO27
   rear_port_position: 1
-- name: LC106
+- name: 7C-2
   type: lc
   rear_port: MPO27
   rear_port_position: 2
-- name: LC107
+- name: 7C-3
   type: lc
   rear_port: MPO27
   rear_port_position: 3
-- name: LC108
+- name: 7C-4
   type: lc
   rear_port: MPO27
   rear_port_position: 4
-- name: LC109
+- name: 7D-1
   type: lc
   rear_port: MPO28
   rear_port_position: 1
-- name: LC110
+- name: 7D-2
   type: lc
   rear_port: MPO28
   rear_port_position: 2
-- name: LC111
+- name: 7D-3
   type: lc
   rear_port: MPO28
   rear_port_position: 3
-- name: LC112
+- name: 7D-4
   type: lc
   rear_port: MPO28
   rear_port_position: 4
-- name: LC113
+- name: 8A-1
   type: lc
   rear_port: MPO29
   rear_port_position: 1
-- name: LC114
+- name: 8A-2
   type: lc
   rear_port: MPO29
   rear_port_position: 2
-- name: LC115
+- name: 8A-3
   type: lc
   rear_port: MPO29
   rear_port_position: 3
-- name: LC116
+- name: 8A-4
   type: lc
   rear_port: MPO29
   rear_port_position: 4
-- name: LC117
+- name: 8B-1
   type: lc
   rear_port: MPO30
   rear_port_position: 1
-- name: LC118
+- name: 8B-2
   type: lc
   rear_port: MPO30
   rear_port_position: 2
-- name: LC119
+- name: 8B-3
   type: lc
   rear_port: MPO30
   rear_port_position: 3
-- name: LC120
+- name: 8B-4
   type: lc
   rear_port: MPO30
   rear_port_position: 4
-- name: LC121
+- name: 8C-1
   type: lc
   rear_port: MPO31
   rear_port_position: 1
-- name: LC122
+- name: 8C-2
   type: lc
   rear_port: MPO31
   rear_port_position: 2
-- name: LC123
+- name: 8C-3
   type: lc
   rear_port: MPO31
   rear_port_position: 3
-- name: LC124
+- name: 8C-4
   type: lc
   rear_port: MPO31
   rear_port_position: 4
-- name: LC125
+- name: 8D-1
   type: lc
   rear_port: MPO32
   rear_port_position: 1
-- name: LC126
+- name: 8D-2
   type: lc
   rear_port: MPO32
   rear_port_position: 2
-- name: LC127
+- name: 8D-3
   type: lc
   rear_port: MPO32
   rear_port_position: 3
-- name: LC128
+- name: 8D-4
   type: lc
   rear_port: MPO32
   rear_port_position: 4
-- name: LC129
+- name: 9A-1
   type: lc
   rear_port: MPO33
   rear_port_position: 1
-- name: LC130
+- name: 9A-2
   type: lc
   rear_port: MPO33
   rear_port_position: 2
-- name: LC131
+- name: 9A-3
   type: lc
   rear_port: MPO33
   rear_port_position: 3
-- name: LC132
+- name: 9A-4
   type: lc
   rear_port: MPO33
   rear_port_position: 4
-- name: LC133
+- name: 9B-1
   type: lc
   rear_port: MPO34
   rear_port_position: 1
-- name: LC134
+- name: 9B-2
   type: lc
   rear_port: MPO34
   rear_port_position: 2
-- name: LC135
+- name: 9B-3
   type: lc
   rear_port: MPO34
   rear_port_position: 3
-- name: LC136
+- name: 9B-4
   type: lc
   rear_port: MPO34
   rear_port_position: 4
-- name: LC137
+- name: 9C-1
   type: lc
   rear_port: MPO35
   rear_port_position: 1
-- name: LC138
+- name: 9C-2
   type: lc
   rear_port: MPO35
   rear_port_position: 2
-- name: LC139
+- name: 9C-3
   type: lc
   rear_port: MPO35
   rear_port_position: 3
-- name: LC140
+- name: 9C-4
   type: lc
   rear_port: MPO35
   rear_port_position: 4
-- name: LC141
+- name: 9D-1
   type: lc
   rear_port: MPO36
   rear_port_position: 1
-- name: LC142
+- name: 9D-2
   type: lc
   rear_port: MPO36
   rear_port_position: 2
-- name: LC143
+- name: 9D-3
   type: lc
   rear_port: MPO36
   rear_port_position: 3
-- name: LC144
+- name: 9D-4
   type: lc
   rear_port: MPO36
   rear_port_position: 4
 rear-ports:
 - name: MPO1
   type: mpo
+  positions: 4
 - name: MPO2
   type: mpo
+  positions: 4
 - name: MPO3
   type: mpo
+  positions: 4
 - name: MPO4
   type: mpo
+  positions: 4
 - name: MPO5
   type: mpo
+  positions: 4
 - name: MPO6
   type: mpo
+  positions: 4
 - name: MPO7
   type: mpo
+  positions: 4
 - name: MPO8
   type: mpo
+  positions: 4
 - name: MPO9
   type: mpo
+  positions: 4
 - name: MPO10
   type: mpo
+  positions: 4
 - name: MPO11
   type: mpo
+  positions: 4
 - name: MPO12
   type: mpo
+  positions: 4
 - name: MPO13
   type: mpo
+  positions: 4
 - name: MPO14
   type: mpo
+  positions: 4
 - name: MPO15
   type: mpo
+  positions: 4
 - name: MPO16
   type: mpo
+  positions: 4
 - name: MPO17
   type: mpo
+  positions: 4
 - name: MPO18
   type: mpo
+  positions: 4
 - name: MPO19
   type: mpo
+  positions: 4
 - name: MPO20
   type: mpo
+  positions: 4
 - name: MPO21
   type: mpo
+  positions: 4
 - name: MPO22
   type: mpo
+  positions: 4
 - name: MPO23
   type: mpo
+  positions: 4
 - name: MPO24
   type: mpo
+  positions: 4
 - name: MPO25
   type: mpo
+  positions: 4
 - name: MPO26
   type: mpo
+  positions: 4
 - name: MPO27
   type: mpo
+  positions: 4
 - name: MPO28
   type: mpo
+  positions: 4
 - name: MPO29
   type: mpo
+  positions: 4
 - name: MPO30
   type: mpo
+  positions: 4
 - name: MPO31
   type: mpo
+  positions: 4
 - name: MPO32
   type: mpo
+  positions: 4
 - name: MPO33
   type: mpo
+  positions: 4
 - name: MPO34
   type: mpo
+  positions: 4
 - name: MPO35
   type: mpo
+  positions: 4
 - name: MPO36
   type: mpo
+  positions: 4
