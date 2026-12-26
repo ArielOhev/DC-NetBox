@@ -4,8 +4,14 @@ import os
 import sys
 import pynetbox
 
-PDU_CAPACITY_KW = 22.00
-SAFE_MAX_KW = PDU_CAPACITY_KW * 0.80  # 17.60 kW (80% of 22.00 kW)
+# Capacity in kW by device type slug; other PDUs get the default. Same values
+# as capacity_kw in docker/configuration/plugins.py.
+PDU_CAPACITY_KW = {
+    "apc-ap8886": 22.00,  # 32A, three-phase
+    "apc-ap8959eu3": 3.70,  # 16A, single-phase
+}
+DEFAULT_CAPACITY_KW = 22.00
+SAFE_SHARE = 0.80
 
 IGNORE_ROLES = {
     "blade",
@@ -114,6 +120,17 @@ def find_rack_pdus(nb, rack_obj, rack_name: str):
                     right_pdu = dev
 
     return left_pdu, right_pdu
+
+
+def rack_capacity_kw(*pdus) -> float:
+    """
+    Capacity of the smallest PDU in the rack. Each PDU has to be able to carry
+    the whole rack when the other one fails, so the smallest one is the limit.
+    """
+    capacities = [
+        PDU_CAPACITY_KW.get(pdu.device_type.slug, DEFAULT_CAPACITY_KW) for pdu in pdus if pdu
+    ]
+    return min(capacities, default=DEFAULT_CAPACITY_KW)
 
 
 def get_pdu_input_port(nb, pdu):
@@ -385,16 +402,18 @@ def main():
         left_kw, l_contrib, l_missing = collect_pdu_loads_kw(nb, left_pdu)
         right_kw, r_contrib, r_missing = collect_pdu_loads_kw(nb, right_pdu)
         total_kw = left_kw + right_kw
+        capacity_kw = rack_capacity_kw(left_pdu, right_pdu)
+        safe_max_kw = capacity_kw * SAFE_SHARE
 
         if pdu_count == 0:
             util_pct = 0.00
         else:
-            util_pct = (total_kw / PDU_CAPACITY_KW) * 100.0
+            util_pct = (total_kw / capacity_kw) * 100.0
 
         is_overload = (
-            total_kw > SAFE_MAX_KW
-            or left_kw > SAFE_MAX_KW
-            or right_kw > SAFE_MAX_KW
+            total_kw > safe_max_kw
+            or left_kw > safe_max_kw
+            or right_kw > safe_max_kw
         )
         is_no_redundancy = pdu_count < 2
 
@@ -412,6 +431,7 @@ def main():
                 "right_kw": right_kw,
                 "total_kw": total_kw,
                 "util_pct": util_pct,
+                "capacity_kw": capacity_kw,
                 "status": status_str,
                 "left_items": l_contrib,
                 "right_items": r_contrib,
@@ -458,12 +478,12 @@ def main():
         ]))
 
     if overload_racks:
-        print("\n=== DRILL-DOWN: RACKS OVER 80% (17.60 kW) ===")
+        print("\n=== DRILL-DOWN: RACKS OVER 80% OF THEIR SMALLEST PDU ===")
         for r in overload_racks:
             print(
                 f"\nRack {r['rack']} | Total: {r['total_kw']:.2f} kW "
                 f"(Left: {r['left_kw']:.2f} kW, Right: {r['right_kw']:.2f} kW) | "
-                f"Util: {r['util_pct']:.2f}% | Status: {r['status']}"
+                f"Util: {r['util_pct']:.2f}% of {r['capacity_kw']:.2f} kW | Status: {r['status']}"
             )
             print("  Left PDU consumers:")
             for c in r["left_items"]:

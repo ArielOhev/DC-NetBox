@@ -17,16 +17,27 @@ to the named outlet on its rack's left/right PDU:
 PDU outlets are looked up by the exact name in the sheet (e.g.
 "7") on "<rack>-left-PDU"/"<rack>-right-PDU".
 
+An existing cable is left alone, also when the sheet names another outlet.
+To move the cables of a PDU to the outlets in the sheet, name it with --move.
+The outlets of a three-phase PDU belong to a phase (feed leg), so this is how
+a change in the balance between the phases gets into NetBox.
+
+All changes are worked out and checked before the first one is written, so a
+sheet that cannot be applied leaves NetBox as it was. Cables that swap outlets
+with each other are refused: move one of them to a free outlet first.
+
 Usage (from the repo root, with the venv active):
     python scripts/create_server_power_cables.py
+    python scripts/create_server_power_cables.py --move A01-left-PDU --dry-run
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import openpyxl
 import pynetbox
@@ -40,16 +51,17 @@ NO_OUTLET_VALUES = {None, "—", "-", "", "TBD"}
 
 
 class Counters:
-    """Tallies how many cables were created vs. already in place."""
+    """Tallies how many cables were created, moved or already in place."""
 
     def __init__(self) -> None:
-        """Start both counters at zero."""
+        """Start every counter at zero."""
         self.created = 0
+        self.moved = 0
         self.unchanged = 0
 
     def report(self, label: str) -> None:
-        """Print the label and its created/unchanged summary."""
-        print(f"{label}: {self.created} created, {self.unchanged} unchanged.")
+        """Print the label and its created/moved/unchanged summary."""
+        print(f"{label}: {self.created} created, {self.moved} moved, {self.unchanged} unchanged.")
 
 
 def fail(message: str) -> None:
@@ -134,32 +146,119 @@ def power_outlet(nb: pynetbox.api, pdu: Record, name: str) -> Record:
     return outlet
 
 
-def ensure_cable(
-    nb: pynetbox.api,
-    port: Record,
-    outlet: Record,
-    counters: Counters,
-) -> None:
-    """Get or create the Cable between a Device's power port and a PDU's
-    power outlet, identified by whether the port already has a Cable."""
-    if port.cable is not None:
-        counters.unchanged += 1
+class Change(NamedTuple):
+    """One cable to create, or to move to another outlet of the same PDU."""
+
+    port: Record
+    outlet: Record
+    # The outlet that the cable leaves; None for a new cable.
+    old_outlet: Record | None
+
+    @property
+    def route(self) -> str:
+        """Return both ends, as shown in messages."""
+        port, outlet = self.port, self.outlet
+        return f"{port.device.name}/{port.name} <-> {outlet.device.name}/{outlet.name}"
+
+
+def plan_cable(port: Record, outlet: Record, move: bool) -> Change | None:
+    """Return the change that brings a power port to its outlet in the sheet,
+    or None when it stays as it is. A port that already has a Cable is only
+    changed with `move`, and only within the same PDU."""
+    if port.cable is None:
+        return Change(port, outlet, None)
+    ends = port.connected_endpoints or []
+    if not move or [end.id for end in ends] == [outlet.id]:
+        return None
+    if [end.device.id for end in ends] != [outlet.device.id]:
+        fail(
+            f"{Change(port, outlet, None).route}: the port is cabled to another PDU, not moving it"
+        )
+    return Change(port, outlet, ends[0])
+
+
+def order_changes(changes: list[Change]) -> list[Change]:
+    """Return the changes in an order in which every outlet is free when its
+    new cable arrives, or fail. Nothing has been written at this point."""
+    targets: dict[int, Change] = {}
+    for change in changes:
+        other = targets.setdefault(change.outlet.id, change)
+        if other is not change:
+            fail(f"{change.route}: the sheet also gives this outlet to {other.port.device.name}")
+
+    leaving = {change.old_outlet.id for change in changes if change.old_outlet}
+    for change in changes:
+        if change.outlet.cable is not None and change.outlet.id not in leaving:
+            fail(f"{change.route}: the outlet is in use")
+
+    ordered: list[Change] = []
+    waiting = list(changes)
+    while waiting:
+        occupied = {change.old_outlet.id for change in waiting if change.old_outlet}
+        ready = [change for change in waiting if change.outlet.id not in occupied]
+        if not ready:
+            routes = "; ".join(change.route for change in waiting)
+            fail(
+                f"these cables swap outlets with each other: {routes}. "
+                "Move one of them to a free outlet first"
+            )
+        ordered += ready
+        waiting = [change for change in waiting if change.outlet.id in occupied]
+    return ordered
+
+
+def apply_change(nb: pynetbox.api, change: Change) -> None:
+    """Write one change to NetBox."""
+    if change.old_outlet is not None:
+        move_cable(nb, change.port, change.outlet)
         return
     nb.dcim.cables.create(
-        a_terminations=[{"object_type": "dcim.powerport", "object_id": port.id}],
-        b_terminations=[{"object_type": "dcim.poweroutlet", "object_id": outlet.id}],
+        a_terminations=[{"object_type": "dcim.powerport", "object_id": change.port.id}],
+        b_terminations=[{"object_type": "dcim.poweroutlet", "object_id": change.outlet.id}],
         status="connected",
     )
-    counters.created += 1
-    print(f"  created cable {port.device.name}/{port.name} <-> {outlet.device.name}/{outlet.name}")
+
+
+def move_cable(nb: pynetbox.api, port: Record, outlet: Record) -> None:
+    """Change the outlet end of a port's Cable, so the Cable itself is kept."""
+    cable = dict(nb.dcim.cables.get(port.cable.id))
+    side = next(
+        side
+        for side in ("a_terminations", "b_terminations")
+        if cable[side][0]["object_type"] == "dcim.poweroutlet"
+    )
+    nb.dcim.cables.update(
+        [
+            {
+                "id": cable["id"],
+                side: [{"object_type": "dcim.poweroutlet", "object_id": outlet.id}],
+            }
+        ]
+    )
 
 
 def main() -> None:
     """Cable every Device with a real PDU outlet to its rack's PDUs."""
-    nb = connect()
-    counters = Counters()
+    parser = argparse.ArgumentParser(description="Cable the devices to their rack PDUs.")
+    parser.add_argument(
+        "--move", action="append", default=[], metavar="PDU", help="move cables on this PDU"
+    )
+    parser.add_argument("--dry-run", action="store_true", help="show changes, write nothing")
+    args = parser.parse_args()
 
-    for row in read_inventory_rows(INVENTORY_XLSX):
+    nb = connect()
+    if args.dry_run:
+        print("Dry run: nothing is written to NetBox.")
+
+    rows = read_inventory_rows(INVENTORY_XLSX)
+    racks = {clean_rack_name(row["Rack Name"]) for row in rows}
+    pdus = {f"{rack}-{side}-PDU" for rack in racks for side in ("left", "right")}
+    if unknown := sorted(set(args.move) - pdus):
+        fail(f"--move: no such PDU in the sheet: {', '.join(unknown)} (e.g. A01-left-PDU)")
+
+    counters = Counters()
+    planned: list[Change | None] = []
+    for row in rows:
         left_outlet_name = row.get("Left PDU Outlet")
         right_outlet_name = row.get("Right PDU Outlet")
         if left_outlet_name in NO_OUTLET_VALUES and right_outlet_name in NO_OUTLET_VALUES:
@@ -182,10 +281,23 @@ def main() -> None:
         left_port, right_port = psu_ports(device, nb)
 
         if left_outlet_name not in NO_OUTLET_VALUES:
-            ensure_cable(nb, left_port, power_outlet(nb, left_pdu, left_outlet_name), counters)
+            outlet = power_outlet(nb, left_pdu, left_outlet_name)
+            planned.append(plan_cable(left_port, outlet, left_pdu.name in args.move))
 
         if right_outlet_name not in NO_OUTLET_VALUES and right_port is not None:
-            ensure_cable(nb, right_port, power_outlet(nb, right_pdu, right_outlet_name), counters)
+            outlet = power_outlet(nb, right_pdu, right_outlet_name)
+            planned.append(plan_cable(right_port, outlet, right_pdu.name in args.move))
+
+    counters.unchanged = planned.count(None)
+    for change in order_changes([change for change in planned if change]):
+        if not args.dry_run:
+            apply_change(nb, change)
+        if change.old_outlet is None:
+            counters.created += 1
+            print(f"  created cable {change.route}")
+        else:
+            counters.moved += 1
+            print(f"  moved cable {change.route} (was outlet {change.old_outlet.name})")
 
     counters.report("Cable")
 
