@@ -505,6 +505,7 @@ def build_netbox(
 # --- Report ------------------------------------------------------------------------
 
 HEADERS = ("Where", "What", "NetBox says", "The switch says")
+SCAN_HEADERS = ("Address", "In NetBox", "On the network", "Result")
 
 
 def _clean(text: str) -> str:
@@ -533,15 +534,37 @@ def _verdict(result: Result) -> str:
     return verdict
 
 
+def text_table(headers: Sequence[str], rows: Iterable[Sequence[str]]) -> list[str]:
+    """Return the lines of a table with aligned columns."""
+    table = [tuple(headers), *(tuple(_clean(value) for value in row) for row in rows)]
+    widths = [max(len(row[column]) for row in table) for column in range(len(headers))]
+    table.insert(1, tuple("-" * width for width in widths))
+    return ["  ".join(v.ljust(w) for v, w in zip(row, widths)).rstrip() for row in table]
+
+
+def markdown_table(headers: Sequence[str], rows: Iterable[Sequence[str]]) -> list[str]:
+    """Return the lines of a Markdown table."""
+    lines = ["| " + " | ".join(headers) + " |", "| :--- " * len(headers) + "|"]
+    return lines + ["| " + " | ".join(map(escape, row)) + " |" for row in rows]
+
+
+def summary(result: Result) -> str:
+    """Return the result of one switch in a few words. The name comes first."""
+    renamed = any(diff.what == "Hostname" for diff in result.differences)
+    others = len(result.differences) - renamed
+    if others:
+        rest = f"{others} other difference{'s' if others > 1 else ''}"
+    else:
+        rest = "no other differences" if renamed else "no differences"
+        rest += " in what was checked" if result.unchecked else ""
+    return f"{'different' if renamed else 'same'} name, {rest}"
+
+
 def to_text(title: str, result: Result) -> str:
     """Format the report for the terminal."""
     lines = [_clean(title), ""]
     if result.differences:
-        table = [HEADERS, *_rows(result)]
-        widths = [max(len(row[column]) for row in table) for column in range(len(HEADERS))]
-        table.insert(1, tuple("-" * width for width in widths))
-        lines += ["  ".join(v.ljust(w) for v, w in zip(row, widths)).rstrip() for row in table]
-        lines.append("")
+        lines += [*text_table(HEADERS, _rows(result)), ""]
     if result.unchecked:
         lines += ["Not checked:", *(f"  - {_clean(line)}" for line in result.unchecked), ""]
     if result.notes:
@@ -561,9 +584,7 @@ def to_markdown(title: str, result: Result) -> str:
     lines = [f"# {escape(title)}", ""] if title else []
     lines += [_verdict(result), ""]
     if result.differences:
-        lines += ["| " + " | ".join(HEADERS) + " |", "| :--- " * len(HEADERS) + "|"]
-        lines += ["| " + " | ".join(map(escape, row)) + " |" for row in _rows(result)]
-        lines.append("")
+        lines += [*markdown_table(HEADERS, _rows(result)), ""]
     if result.unchecked:
         lines += ["## Not checked", "", *(f"- {escape(line)}" for line in result.unchecked), ""]
     if result.notes:

@@ -17,6 +17,11 @@ services:
     ports:
       - "8000:8080"   # NetBox UI and API: http://192.168.1.80:8000
     restart: unless-stopped
+    # Only LAB_RANGE, written by docker/netbox.sh, for the form of the switch comparison.
+    env_file:
+      - path: env/lab.env
+        required: false
+        format: raw
     healthcheck:
       # First start runs all DB migrations, which can take longer than the
       # upstream 90s on a small VM. Failures during this window are ignored.
