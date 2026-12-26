@@ -1,0 +1,59 @@
+-------------------------
+Device ID: CORE-A.example.net
+Entry address(es): 
+  IP address: 192.0.2.20
+Platform: Cisco ,  Capabilities: Router Switch IGMP 
+Interface: GigabitEthernet0/0,  Port ID (outgoing port): GigabitEthernet0/3
+Holdtime : 151 sec
+
+Version :
+Cisco IOS Software, vios_l2 Software (vios_l2-ADVENTERPRISEK9-M), Version 15.2(4.0.55)E
+Technical Support: http://www.cisco.com/techsupport
+
+advertisement version: 2
+VTP Management Domain: ''
+Native VLAN: 1
+Duplex: full
+Management address(es): 
+  IP address: 192.0.2.20
+
+-------------------------
+Device ID: CORE-B.example.net
+Entry address(es): 
+  IP address: 192.0.2.20
+Platform: Cisco ,  Capabilities: Router Switch IGMP 
+Interface: GigabitEthernet0/0,  Port ID (outgoing port): GigabitEthernet0/3
+Holdtime : 151 sec
+
+Version :
+Cisco IOS Software, vios_l2 Software (vios_l2-ADVENTERPRISEK9-M), Version 15.2(4.0.55)E
+Technical Support: http://www.cisco.com/techsupport
+
+advertisement version: 2
+VTP Management Domain: ''
+Native VLAN: 1
+Duplex: full
+Management address(es): 
+  IP address: 192.0.2.20
+
+-------------------------
+Device ID: TOR-A.example.net
+Entry address(es): 
+  IP address: 192.0.2.20
+Platform: Cisco ,  Capabilities: Router Switch IGMP 
+Interface: GigabitEthernet0/1,  Port ID (outgoing port): GigabitEthernet1/0
+Holdtime : 151 sec
+
+Version :
+Cisco IOS Software, vios_l2 Software (vios_l2-ADVENTERPRISEK9-M), Version 15.2(4.0.55)E
+Technical Support: http://www.cisco.com/techsupport
+
+advertisement version: 2
+VTP Management Domain: ''
+Native VLAN: 1
+Duplex: full
+Management address(es): 
+  IP address: 192.0.2.20
+
+
+Total cdp entries displayed : 3

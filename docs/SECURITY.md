@@ -50,6 +50,13 @@
 - SNMP v2c sends the community unencrypted, so use it only inside the lab network, and prefer SNMP v3 anywhere else.
 - Without **Commit changes** no command is sent and no outlet changes. The dry run does read the PDU over SNMP, so it sends the community too. Only devices with the PDU role can be switched.
 
+## Switch comparison
+
+- `discovery/check_switch_drift.py` only reads. It sends five `show` commands to the switch (`COMMANDS` in `discovery/switch_drift.py`), and only GET requests to NetBox. The SSH library also sets the terminal width and turns off paging, for its own session only.
+- It logs in with `SWITCH_USERNAME` and `SWITCH_PASSWORD` from `.env`. The commands need no enable mode, so a user with privilege level 1 is enough. It uses the main NetBox token, but its code has no way to send anything except a GET.
+- **The running configuration is never requested, printed or stored**, because it holds password hashes. The output of the `show` commands stays in memory. The report in `reports/` (git-ignored) holds names, addresses, descriptions and serial numbers.
+- Cisco IOSvL2 offers only old SSH algorithms (SHA-1 key exchange, `ssh-rsa` host keys), and the host key is not checked. The script therefore refuses any address outside `LAB_RANGE` from `.env` before it connects, so the password is never sent outside the lab. `paramiko` is pinned to 4.0.0, the last version with these algorithms. Accept this only for the switches inside the lab.
+
 ## Backups
 
 `docker/netbox.sh backup` writes database dumps to `docker/backups/`, which is git-ignored. A dump contains user accounts and hashed passwords, so treat it like a secret.

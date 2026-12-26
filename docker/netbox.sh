@@ -4,7 +4,7 @@
 # Usage (from the repo root):
 #   ./docker/netbox.sh install     # first time: download netbox-docker and create random passwords
 #   ./docker/netbox.sh build       # build our NetBox image with its plugins (Topology View, Diode, Floorplan, Rack Design, Impact Simulation)
-#   ./docker/netbox.sh up          # start NetBox and wait until it is healthy
+#   ./docker/netbox.sh up          # start NetBox (again, if plugins.py changed) and wait until it is healthy
 #   ./docker/netbox.sh superuser   # create the NetBox admin user (asks for name/password)
 #   ./docker/netbox.sh status      # show the containers
 #   ./docker/netbox.sh logs        # follow the NetBox logs (Ctrl+C to exit)
@@ -83,10 +83,29 @@ sync_plugin_files() {
   # placeholder configuration/plugins.py with ours.
   cp "${SCRIPT_DIR}/Dockerfile-Plugins" "${NBD_DIR}/Dockerfile-Plugins"
   cp "${SCRIPT_DIR}/plugin-requirements.txt" "${NBD_DIR}/plugin-requirements.txt"
-  cp "${SCRIPT_DIR}/configuration/plugins.py" "${NBD_DIR}/configuration/plugins.py"
+  # Copied only when it differs: stop_outdated compares its time with the containers.
+  if ! cmp -s "${SCRIPT_DIR}/configuration/plugins.py" "${NBD_DIR}/configuration/plugins.py"; then
+    cp "${SCRIPT_DIR}/configuration/plugins.py" "${NBD_DIR}/configuration/plugins.py"
+  fi
   # Our own plugin's source, a clean copy so deleted files do not linger.
   rm -rf "${NBD_DIR}/plugins"
   cp -r "${SCRIPT_DIR}/../plugins" "${NBD_DIR}/plugins"
+}
+
+stop_outdated() {
+  # NetBox reads plugins.py only when it starts, and Compose does not notice that a
+  # mounted file changed. A container that started before the last change is stopped
+  # here, and "up" starts it again.
+  local service id started
+  for service in netbox netbox-worker; do
+    id="$(compose ps -q "${service}")"
+    [[ -n "${id}" ]] || continue
+    started="$("${DOCKER[@]}" inspect --format '{{.State.StartedAt}}' "${id}")"
+    if [[ -n "$(find "${NBD_DIR}/configuration/plugins.py" -newermt "${started}")" ]]; then
+      echo ">> plugins.py changed after ${service} started, restarting it"
+      compose stop "${service}"
+    fi
+  done
 }
 
 need_image() {
@@ -123,6 +142,7 @@ up() {
   cp "${SCRIPT_DIR}/docker-compose.override.yml" "${NBD_DIR}/docker-compose.override.yml"
   echo ">> Pulling images (first time takes a few minutes)"
   compose pull --quiet
+  stop_outdated
   echo ">> Starting NetBox and waiting until it is healthy (first start runs DB migrations, up to ~5 min)"
   compose up -d --wait --wait-timeout 600
   compose ps

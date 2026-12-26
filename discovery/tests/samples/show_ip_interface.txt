@@ -1,0 +1,27 @@
+GigabitEthernet0/0 is up, line protocol is up
+  Inbound  access list is not set
+  Outgoing access list is not set
+GigabitEthernet0/1 is up, line protocol is up
+  Inbound  access list is not set
+  Outgoing access list is not set
+GigabitEthernet0/2 is administratively down, line protocol is down
+  Inbound  access list is not set
+  Outgoing access list is not set
+GigabitEthernet0/3 is down, line protocol is down
+  Inbound  access list is not set
+  Outgoing access list is not set
+Vlan10 is up, line protocol is up
+  Internet address is 192.0.2.10/24
+  Broadcast address is 255.255.255.255
+  Address determined by setup command
+  MTU is 1500 bytes
+  Helper address is not set
+  Directed broadcast forwarding is disabled
+  Secondary address 198.51.100.10/24
+  Outgoing access list is not set
+  Inbound  access list is not set
+  Proxy ARP is enabled
+  Local Proxy ARP is disabled
+  Security level is default
+  Split horizon is enabled
+  ICMP redirects are always sent

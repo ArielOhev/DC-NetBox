@@ -9,3 +9,9 @@ ansible-core>=2.17
 pytz>=2024.1
 # Read-only MCP server, started by scripts/netbox_mcp.sh. Pinned: verify_mcp.py knows its tools.
 netbox-mcp-server==1.6.0
+# SSH to the lab switch, used by discovery/check_switch_drift.py. Pinned: the tests know the
+# output format. paramiko stays at 4.0.0 because 5.0 removed the SHA-1 key exchange and
+# ssh-rsa host keys, and Cisco IOSvL2 has nothing newer (see docs/SECURITY.md).
+netmiko==4.8.0
+ntc-templates==9.4.1
+paramiko==4.0.0

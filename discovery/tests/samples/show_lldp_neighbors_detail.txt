@@ -1,0 +1,22 @@
+------------------------------------------------
+Local Intf: Gi0/1
+Chassis id: 0200.0000.0100
+Port id: Gi1/0
+Port Description: GigabitEthernet1/0
+System Name: TOR-A.example.net
+
+System Description: 
+Cisco IOS Software, vios_l2 Software (vios_l2-ADVENTERPRISEK9-M), Version 15.2(4.0.55)E
+
+Time remaining: 95 seconds
+System Capabilities: B,R
+Enabled Capabilities: B
+Management Addresses:
+    IP: 192.0.2.20
+Auto Negotiation - not supported
+Physical media capabilities - not advertised
+Media Attachment Unit type - not advertised
+Vlan ID: 1
+
+
+Total entries displayed: 1
