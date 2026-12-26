@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import socket
 import struct
 import sys
 import threading
+import time
 import unittest
 from collections.abc import Callable
 from pathlib import Path
@@ -182,6 +184,26 @@ class ConnectionTest(unittest.TestCase):
             with self.subTest(answer=answer):
                 title = self.with_server(answer, True, lambda port: title_of("127.0.0.1", port))
                 self.assertEqual(title, expected)
+
+    def test_title_that_never_ends(self) -> None:
+        """A device that sends one byte at a time cannot hold the scan."""
+        with socket.create_server(("127.0.0.1", 0)) as server:
+
+            def drip() -> None:
+                connection, _ = server.accept()
+                with connection, contextlib.suppress(OSError):
+                    connection.sendall(b"HTTP/1.0 200 OK\r\nX: ")
+                    for _ in range(100):
+                        connection.sendall(b"x")
+                        time.sleep(0.05)
+
+            thread = threading.Thread(target=drip)
+            thread.start()
+            start = time.monotonic()
+            with mock.patch.object(network_scan, "TIMEOUT", 0.3):
+                self.assertEqual(title_of("127.0.0.1", server.getsockname()[1]), "")
+            self.assertLess(time.monotonic() - start, 2)
+            thread.join()
 
     def test_scan(self) -> None:
         """A Cisco switch and a free address are asked nothing more."""

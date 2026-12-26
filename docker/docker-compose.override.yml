@@ -17,7 +17,7 @@ services:
     ports:
       - "8000:8080"   # NetBox UI and API: http://192.168.1.80:8000
     restart: unless-stopped
-    # Only LAB_RANGE and SCAN_RANGE, written by docker/netbox.sh, for the form of the switch comparison.
+    # Only LAB_RANGE and SCAN_RANGE, written by docker/netbox.sh, for the form of Network Comparison.
     env_file:
       - path: env/lab.env
         required: false

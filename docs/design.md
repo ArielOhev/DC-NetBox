@@ -326,7 +326,7 @@ Without `--device`, the switch is found by its address `192.168.1.99`, so the sc
 
 #### In the NetBox UI, with an update after approval (`netbox_scripts/switch_comparison.py`)
 
-A custom script, under **Customization > Scripts > Switch Comparison**. It scans an address range, says what is at every address, compares every switch that it finds in the same way as above, and can copy the changes to NetBox:
+A custom script, under **Customization > Scripts > Network Comparison**. It scans an address range, says what is at every address, compares every switch that it finds in the same way as above, and can copy the changes to NetBox:
 
 1. **Report:** type the range and press **Run Script**. The form starts with `LAB_RANGE` from `.env`. A range can be `192.168.1.80-192.168.1.99`, `192.168.1.80-99`, `192.168.1.80/28` or one address. Nothing is changed.
 2. **Question:** for every switch that is different, the result asks "Update NetBox to match the switch?", lists what would change, and has a link **Yes, update NetBox**.

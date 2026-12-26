@@ -1,4 +1,4 @@
-"""NetBox custom script: scan an address range and compare the live switches with NetBox.
+"""NetBox custom script "Network Comparison": scan an address range, compare it with NetBox.
 
 - The first run only reports: what answers in the range, under which name, and what is
   different from NetBox. Every switch with a difference gets its own link to approve it.
@@ -154,12 +154,16 @@ def ranges(hosts: Sequence[str]) -> str:
 
 
 class SwitchComparison(Script):
-    """Report what is different on the network, and copy approved changes to NetBox."""
+    """Report what is different on the network, and copy approved changes to NetBox.
+
+    The class and the file keep their old name, because NetBox finds the address and the
+    past results of the script by them.
+    """
 
     class Meta:
         """Form settings. "Commit" is ticked, because the first run writes nothing anyway."""
 
-        name = "Switch Comparison"
+        name = "Network Comparison"
         description = (
             "Scans an address range, says what is there, and shows what is different from "
             "NetBox: names, ports and cables of the switches, and unknown devices. "
@@ -414,7 +418,7 @@ class SwitchComparison(Script):
         for target in changed:
             target.full_clean()
         for target in changed:
-            target._changelog_message = "Switch Comparison: copied from the live switch"
+            target._changelog_message = f"{self.name}: copied from the live switch"
             target.save()
             # Again, because a permission can depend on the values that were just changed.
             self._require_change_permission(target)
