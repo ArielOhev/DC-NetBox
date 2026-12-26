@@ -149,6 +149,28 @@ The page answers in this order:
 
 `./scripts/verify.sh` runs the tests of the calculation and compares the live NetBox with the results expected from this design. The expected links are worked out from the cable file, separately from the plugin. The tests of the page need a NetBox with permission to create a test database: `manage.py test netbox_impact_simulation`.
 
+### Rack editor (`netbox-rack-design`)
+
+A drag-and-drop rack editor for planning. A planner moves, adds or removes equipment in a draft, sees the projected power of each rack, and changes nothing in the live data. It is a community plugin, pinned to `1.2.2`.
+
+1. **Draft:** under **Rack Design > Designs**, create a design with its racks and drag the equipment in **Open editor**. **Save** stores the plan in the tables of the plugin only. The real server keeps its rack, position and cables.
+2. **Approve:** set the status of the design to `Approved`. The plan is then locked, and only an approved design can be applied.
+3. **Apply:** writes the plan to NetBox. For a move it creates a second device at the new position with the status `planned` and without cables; the real server stays where it is until the work is done. Before that, a GET on `/api/plugins/rack-design/designs/<id>/apply/` lists what Apply would do and writes nothing.
+
+The example design `DEMO-A02-to-B01` moves `dc1-p1-a2-dell-srv02` (1.4 kW, 2U, 27.7 kg) from `A02` to `B01` U8. It stays a draft: do not apply it, because the device counts in this document and in the checks would change.
+
+| Rack | Load now | Load in the design | Capacity in the editor |
+| :--- | :--- | :--- | :--- |
+| `A02` | 5,966 W | 4,566 W | 17,736 W, the two Power Feeds of the rack together |
+| `B01` | 2,896 W | 4,296 W | 22,000 W, from `power_capacity_default_w` |
+
+- **Load:** `allocated_draw`, or `maximum_draw` when it is empty, with a warning at 80%, like the other tools here. PDUs add nothing, and blades are counted through their chassis.
+- **Capacity:** a rack with its own Power Feeds (`A01`, `A02`) gets the sum of their available power, which NetBox has already reduced to 40% of each breaker. All other racks have no feed, so they get 22 kW: what one `AP8886` can carry, since one side of a 2N rack has to carry everything.
+- **Limit: the rack is compared as a whole, not per PDU.** `A02` is green here, but `A02-right-PDU` is a 3.7 kW model that already runs at 81%. If `A02-left-PDU` fails it would have to carry 5.97 kW (161%), and still 4.57 kW (123%) after the move in the example. Use [Simulate Impact](#simulate-impact-pluginsnetbox-impact-simulation) on the PDU to see this; it works on the live data, not on a draft.
+- **Backups:** the plugin adds tables to the database. A backup from before the installation can only be restored into an empty database, not over one that has these tables.
+
+`./scripts/verify.sh` checks the plugin version, that the example is still a draft, that its server is still in `A02`, and the projected power against a separate sum of the power ports.
+
 ### PDU outlet control (`netbox_scripts/pdu_outlet_control.py`)
 
 Two NetBox custom scripts switch the outlets of a rack PDU over SNMP v2c:
@@ -356,4 +378,5 @@ Screenshots, SVG architecture & 2N power-chain diagrams, automated Topology View
 | :--- | :--- | :--- |
 | **Topology View** | Yes, in Stage 4 | Visualizes the UPS→Busway→PDU→device power chain (every hop a real Cable) and ToR↔Core cabling. |
 | **NetBox Diode** | Yes, in Stage 6 | Native NetBox discovery; no second scanning tool to run. |
+| **Rack Design** | Yes, after Stage 7 | Plans rack changes by drag and drop as a draft, with the projected power. See [section 4](#rack-editor-netbox-rack-design). |
 | **Impact Simulation** (our own) | Yes, after Stage 7 | Shows what fails with a power, network or server device. See [section 4](#simulate-impact-pluginsnetbox-impact-simulation). |
