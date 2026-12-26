@@ -7,6 +7,7 @@ here. Everything that comes back was chosen by the other side, so it is a hint, 
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import html
 import http.client
@@ -15,6 +16,7 @@ import re
 import socket
 import ssl
 import struct
+import threading
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -267,6 +269,12 @@ def name_of(host: str, dns_servers: Sequence[str]) -> str:
     return name[:MAX_TEXT]
 
 
+def _hang_up(connection: socket.socket) -> None:
+    """End a connection that another thread is still reading, which then gets no more."""
+    with contextlib.suppress(OSError):  # it was closed in the meantime
+        socket.socket.shutdown(connection, socket.SHUT_RDWR)
+
+
 def title_of(host: str, port: int) -> str:
     """Return the title of the first web page. Nobody logs in, and no link is followed."""
     connection: http.client.HTTPConnection
@@ -277,17 +285,23 @@ def title_of(host: str, port: int) -> str:
     else:
         connection = http.client.HTTPConnection(host, port, timeout=TIMEOUT)
     page = b""
-    deadline = time.monotonic() + 2 * TIMEOUT
+    timer = None
     try:
+        connection.connect()
+        # TIMEOUT is for each read, so a device that sends byte by byte could go on forever.
+        timer = threading.Timer(2 * TIMEOUT, _hang_up, [connection.sock])
+        timer.start()
         connection.request("GET", "/")
         answer = connection.getresponse()
         if answer.status >= 300:
             return ""
-        while len(page) < 32768 and time.monotonic() < deadline and (part := answer.read1(8192)):
+        while len(page) < 32768 and (part := answer.read1(8192)):
             page += part
     except (OSError, http.client.HTTPException, ValueError):
         pass
     finally:
+        if timer:
+            timer.cancel()
         connection.close()
     match = re.search(r"<title[^>]*>(.*?)</title", page.decode("utf-8", "replace"), re.S | re.I)
     return " ".join(html.unescape(match[1]).split())[:MAX_TEXT] if match else ""

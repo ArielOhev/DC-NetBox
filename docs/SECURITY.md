@@ -28,7 +28,7 @@
 ## Network scope
 
 - Everything runs on the home LAN `192.168.1.0/24`. No port is forwarded from the internet.
-- The lab uses `192.168.1.80`-`.99` only, and discovery scans only that range, so home devices are never stored. Only the NetBox script [Switch Comparison](#switch-comparison) can look at more, when `SCAN_RANGE` in `.env` allows it.
+- The lab uses `192.168.1.80`-`.99` only, and discovery scans only that range, so home devices are never stored. Only the NetBox script [Network Comparison](#switch-comparison) can look at more, when `SCAN_RANGE` in `.env` allows it.
 - NetBox is served over plain HTTP inside the LAN. Put a TLS proxy in front of it before using it anywhere else.
 
 ## Simulate Impact plugin
@@ -53,7 +53,7 @@
 
 ## Switch comparison
 
-Two programs use the same code: the command line `discovery/check_switch_drift.py`, and the NetBox script **Switch Comparison** (`netbox_scripts/switch_comparison.py`).
+Two programs use the same code: the command line `discovery/check_switch_drift.py`, and the NetBox script **Network Comparison** (`netbox_scripts/switch_comparison.py`).
 
 - **Nothing is ever changed on the switch.** Both send only five `show` commands (`COMMANDS` in `discovery/switch_drift.py`). The SSH library also sets the terminal width and turns off paging, for its own session only.
 - **The command line only reads NetBox.** It uses the main NetBox token, but its code has no way to send anything except a GET.

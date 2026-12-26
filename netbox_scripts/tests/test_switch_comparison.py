@@ -1,4 +1,4 @@
-"""Tests of the Switch Comparison script. They need no switch.
+"""Tests of the script Network Comparison. They need no switch.
 
 They need a NetBox with the image of docker/netbox.sh and a database user that may
 create a test database, so they are not part of scripts/verify.sh. On a separate copy:

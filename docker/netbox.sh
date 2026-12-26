@@ -90,7 +90,7 @@ sync_plugin_files() {
   # Our own plugin's source, a clean copy so deleted files do not linger.
   rm -rf "${NBD_DIR}/plugins"
   cp -r "${SCRIPT_DIR}/../plugins" "${NBD_DIR}/plugins"
-  # Code that the switch comparison script shares with the command line.
+  # Code that the script Network Comparison shares with the command line.
   rm -rf "${NBD_DIR}/switch_comparison"
   mkdir "${NBD_DIR}/switch_comparison"
   cp "${SCRIPT_DIR}/../discovery/switch_drift.py" "${SCRIPT_DIR}/../discovery/switch_ssh.py" \
