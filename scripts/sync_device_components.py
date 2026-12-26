@@ -60,6 +60,7 @@ POWER_PORT_ROLE_SLUGS = (
     "kvm-switch",
     "kvm-console",
     "power",
+    "pdu",
 )
 
 

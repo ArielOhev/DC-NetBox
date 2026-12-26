@@ -34,6 +34,9 @@ roles:
     requires: [serial, oob_ip]
   power:
     requires: [serial, oob_ip]
+  # Rack PDU that is switched over SNMP; its address may be the primary IP.
+  pdu:
+    requires: [serial]
   patch-panel:
     requires: [serial]
   odf:

@@ -61,6 +61,13 @@ SERVER_ROOM_LOCATION_NAME = "Server-Room-01"
 UPS_DEVICE_TYPE_SLUG = "apc-galaxy-vl-200kva"
 BUSWAY_DEVICE_TYPE_SLUG = "starline-track-busway-400a"
 PDU_DEVICE_TYPE_MODEL = "AP8886"
+
+# PDUs that differ from the others on purpose: name -> device type model.
+# netbox_scripts/pdu_outlet_control.py can switch their outlets over SNMP, and
+# only does so for devices with the "pdu" role.
+SWITCHED_PDUS = {"A02-right-PDU": "AP8959EU3"}
+SWITCHED_PDU_ROLE_SLUG = "pdu"
+
 RACK_NAMES = [f"{row}{n:02d}" for row in ("A", "B") for n in range(1, 9)]
 
 # Building-level main switchboards feeding UPS-A/UPS-B (docs/design.md
@@ -185,14 +192,14 @@ def teardown_old_tap_off_model(nb: pynetbox.api, counters: Counters) -> None:
         print("  deleted custom field fed_from")
 
 
-def ensure_power_role(nb: pynetbox.api, counters: Counters) -> Record:
-    """Get or create the "Power" DeviceRole."""
-    fields = {"name": "Power", "color": "f44336"}
-    role = nb.dcim.device_roles.get(slug=POWER_ROLE_SLUG)
+def ensure_role(nb: pynetbox.api, slug: str, name: str, counters: Counters) -> Record:
+    """Get or create one of the power DeviceRoles."""
+    fields = {"name": name, "color": "f44336"}
+    role = nb.dcim.device_roles.get(slug=slug)
     if role is None:
-        role = nb.dcim.device_roles.create(slug=POWER_ROLE_SLUG, **fields)
+        role = nb.dcim.device_roles.create(slug=slug, **fields)
         counters.created += 1
-        print("  created DeviceRole Power")
+        print(f"  created DeviceRole {name}")
     else:
         update_if_changed(role, fields, counters)
     return role
@@ -275,7 +282,8 @@ def main() -> None:
     try:
         teardown_old_tap_off_model(nb, teardown_counters)
 
-        role = ensure_power_role(nb, role_counters)
+        role = ensure_role(nb, POWER_ROLE_SLUG, "Power", role_counters)
+        switched_role = ensure_role(nb, SWITCHED_PDU_ROLE_SLUG, "PDU", role_counters)
 
         server_room = nb.dcim.locations.get(name=SERVER_ROOM_LOCATION_NAME)
         if server_room is None:
@@ -288,9 +296,11 @@ def main() -> None:
         busway_type = nb.dcim.device_types.get(slug=BUSWAY_DEVICE_TYPE_SLUG)
         if busway_type is None:
             fail(f"DeviceType slug={BUSWAY_DEVICE_TYPE_SLUG!r} not found - vendor it first")
-        pdu_type = nb.dcim.device_types.get(model=PDU_DEVICE_TYPE_MODEL)
-        if pdu_type is None:
-            fail(f"DeviceType model={PDU_DEVICE_TYPE_MODEL!r} not found - vendor it first")
+        pdu_types = {}
+        for model in (PDU_DEVICE_TYPE_MODEL, *SWITCHED_PDUS.values()):
+            pdu_types[model] = nb.dcim.device_types.get(model=model)
+            if pdu_types[model] is None:
+                fail(f"DeviceType model={model!r} not found - vendor it first")
 
         ensure_device(nb, "UPS-A", ups_type, role, site, device_counters, location=server_room)
         ensure_device(nb, "UPS-B", ups_type, role, site, device_counters, location=server_room)
@@ -308,12 +318,10 @@ def main() -> None:
             if rack is None:
                 fail(f"rack {rack_name!r} not found - run scripts/create_hierarchy.py first")
 
-            ensure_device(
-                nb, f"{rack_name}-left-PDU", pdu_type, role, site, device_counters, rack=rack
-            )
-            ensure_device(
-                nb, f"{rack_name}-right-PDU", pdu_type, role, site, device_counters, rack=rack
-            )
+            for name in (f"{rack_name}-left-PDU", f"{rack_name}-right-PDU"):
+                pdu_type = pdu_types[SWITCHED_PDUS.get(name, PDU_DEVICE_TYPE_MODEL)]
+                pdu_role = switched_role if name in SWITCHED_PDUS else role
+                ensure_device(nb, name, pdu_type, pdu_role, site, device_counters, rack=rack)
 
             # A feeds every rack's left PDU, B feeds every rack's right one
             ensure_busway_outlet(nb, busway_a, f"{rack_name}-L", busway_a_input, outlet_counters)
