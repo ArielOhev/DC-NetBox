@@ -43,6 +43,7 @@ SIDE_B_COLOR = "4caf50"  # Green
 # DeviceRole slug -> built-in SVG filename in netbox_topology_views/img/
 ROLE_ICON_MAP = {
     "power": "ups.svg",
+    "pdu": "ups.svg",
     "core-switch": "core-switch.svg",
     "access-switch": "access-switch.svg",
     "rack-server": "server.svg",
@@ -310,6 +311,8 @@ def main() -> None:
     power_role = nb.dcim.device_roles.get(slug="power")
     if power_role is None:
         fail("DeviceRole 'power' not found.")
+    # Rack PDUs that can be switched over SNMP have a role of their own.
+    power_roles = [power_role, *nb.dcim.device_roles.filter(slug="pdu")]
 
     # ------------------------------------------------------------------
     # Layout 1: Single-rack end-to-end 2N power chain (e.g. Rack A02)
@@ -457,7 +460,7 @@ def main() -> None:
     )
     backbone_query = urlencode(
         [
-            ("role_id", str(power_role.id)),
+            *[("role_id", str(role.id)) for role in power_roles],
             ("group", str(backbone_group_id)),
             ("show_cables", "True"),
             ("show_power", "True"),
