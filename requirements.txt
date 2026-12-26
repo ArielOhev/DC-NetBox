@@ -7,3 +7,5 @@ PyYAML>=6.0.1
 openpyxl>=3.1.0
 ansible-core>=2.17
 pytz>=2024.1
+# Read-only MCP server, started by scripts/netbox_mcp.sh. Pinned: verify_mcp.py knows its tools.
+netbox-mcp-server==1.6.0
