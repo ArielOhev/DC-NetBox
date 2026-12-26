@@ -42,9 +42,6 @@ PLANNED_MOVE = ["move", SERVER, TARGET, 8.0, "front"]
 # B01: no feed of its own, so power_capacity_default_w from plugins.py.
 CAPACITY_W = {SOURCE: 17736, TARGET: 22000}
 WARN_PERCENT = 80
-# The moved server has no cables in the target rack yet, so the editor puts it on
-# the bank beside its new units (U8), on both PDUs.
-PLANNED_BANK = "5 L3"
 # They pass the power on, so counting them would count the load twice.
 DISTRIBUTION_ROLES = {"pdu", "power", "ups", "busway"}
 TOLERANCE_W = 1
@@ -84,6 +81,9 @@ print("RESULT " + json.dumps({{
         "rack": device.rack.name,
         "role": device.role.slug,
         "blade": hasattr(device, "parent_bay"),
+        "unit": int(device.position or 0),
+        "height": device.rack.u_height,
+        "banks": sorted({{o.description for o in device.poweroutlets.all()}}),
         "ports": [[p.allocated_draw, p.maximum_draw] for p in device.powerports.all()],
         "outlets": [
             [end.device.name, end.description]
@@ -124,27 +124,37 @@ def expected_load(devices: list[dict], rack: str) -> int:
     return total
 
 
+def bank_label(text: str) -> str:
+    """Return "Bank 1 / L1" as the editor shows it; a PDU without banks is bank "1"."""
+    return text.removeprefix("Bank ").replace(" / ", " ") or "1"
+
+
 def expected_banks(devices: list[dict], rack: str) -> dict[str, int]:
     """Return "PDU bank" -> watts after the move, from the raw power cables.
 
     A device counts in full on each PDU that feeds it: the load when the other
-    side fails.
+    side fails. Without a cable to a PDU of this rack it is put on the bank at its
+    own height, bank 1 at the top, on one side or on two like its power supplies.
     """
-    pdus = {d["name"] for d in devices if d["rack"] == rack and d["role"] in ("pdu", "power")}
+    roles = ("pdu", "power")
+    pdus = {d["name"]: d for d in devices if d["rack"] == rack and d["role"] in roles}
     loads: dict[str, float] = {}
     for device in devices:
-        watts = sum(allocated or maximum or 0 for allocated, maximum in device["ports"])
-        if device["name"] == SERVER:
-            plugs = [(pdu, PLANNED_BANK) for pdu in pdus] if rack == TARGET else []
-        elif device["name"] in pdus:
+        moved = device["name"] == SERVER
+        if (TARGET if moved else device["rack"]) != rack:
             continue
-        else:
-            # "Bank 1 / L1" is shown as "1 L1"; a PDU without banks is bank "1".
-            plugs = [
-                (pdu, text.removeprefix("Bank ").replace(" / ", " ") or "1")
-                for pdu, text in device["outlets"]
-                if pdu in pdus
-            ]
+        if device["role"] in DISTRIBUTION_ROLES or device["blade"]:
+            continue
+        watts = sum(allocated or maximum or 0 for allocated, maximum in device["ports"])
+        unit = int(PLANNED_MOVE[3]) if moved else device["unit"]
+        cables = [] if moved else device["outlets"]
+        plugs = [(pdu, bank_label(text)) for pdu, text in cables if pdu in pdus]
+        if not plugs and unit:
+            # The names end in left-PDU and right-PDU, so sorted is side A, side B.
+            for pdu in sorted(pdus)[: min(len(device["ports"]), 2)]:
+                banks, height = pdus[pdu]["banks"], int(pdus[pdu]["height"])
+                index = (height - unit) * len(banks) // height
+                plugs.append((pdu, bank_label(banks[index])))
         for pdu, bank in plugs:
             shared = sum(name == pdu for name, _ in plugs)
             loads[f"{pdu} {bank}"] = loads.get(f"{pdu} {bank}", 0) + watts / shared

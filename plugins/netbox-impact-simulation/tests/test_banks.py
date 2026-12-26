@@ -12,7 +12,15 @@ if "impact" not in sys.modules:
     package.__path__ = [str(ROOT)]
     sys.modules["impact"] = package
 
-from impact.banks import Consumer, Pdu, bank_units, distribute, side_letters  # noqa: E402
+from impact.banks import (  # noqa: E402
+    Consumer,
+    Pdu,
+    bank_names,
+    bank_units,
+    distribute,
+    side_letters,
+    unique_name,
+)
 
 BANKS = ("1 L1", "2 L1", "3 L2", "4 L2", "5 L3", "6 L3")
 LEFT = Pdu("R1-left-PDU", 22000, BANKS)
@@ -110,6 +118,66 @@ class BankTests(unittest.TestCase):
             side_letters(["x-right-PDU", "x-left-PDU", "x-left-PDU2", "z"]),
             {"x-left-PDU": "a", "x-left-PDU2": "c", "x-right-PDU": "b", "z": "d"},
         )
+        self.assertEqual(side_letters(["AP8886", "x-left-PDU"]), {"x-left-PDU": "a", "AP8886": "b"})
+
+    def test_added_pdu_takes_over_the_free_supply(self) -> None:
+        """Replace the right PDU: the server is still cabled to the left one only."""
+        new = Pdu("AP8886", 22000, BANKS, planned=True)
+        cabled = Consumer("srv", 1400, 8, 2, plugs=(("R1-left-PDU", "1 L1"),))
+        self.assertEqual(
+            loads(distribute([LEFT, new], [cabled], 42, 80)),
+            {("R1-left-PDU", "1 L1"): 1400, ("AP8886", "5 L3"): 1400},
+        )
+        # On a PDU that is already there, the missing cable is a fact.
+        self.assertEqual(
+            loads(distribute([LEFT, RIGHT], [cabled], 42, 80)), {("R1-left-PDU", "1 L1"): 1400}
+        )
+
+    def test_added_pdu_gets_nothing_without_a_free_supply(self) -> None:
+        """One supply, or both on the same PDU: there is nothing left to connect."""
+        new = Pdu("AP8886", 22000, BANKS, planned=True)
+        for supplies in (1, 2):
+            plugs = (("R1-left-PDU", "1 L1"),) * supplies
+            result = distribute([LEFT, new], [Consumer("x", 100, 8, supplies, plugs=plugs)], 42, 80)
+            self.assertEqual({name for name, _ in loads(result)}, {"R1-left-PDU"})
+
+    def test_chosen_side(self) -> None:
+        """The side chosen in the editor counts, unless there is a real cable."""
+        for sides, names in ((("b",), {RIGHT.name}), (("a", "b"), {LEFT.name, RIGHT.name})):
+            result = distribute([LEFT, RIGHT], [Consumer("x", 100, 8, 1, sides=sides)], 42, 80)
+            self.assertEqual({name for name, _ in loads(result)}, names)
+        cabled = Consumer("x", 100, 8, 1, plugs=((LEFT.name, "1 L1"),), sides=("b",))
+        self.assertEqual(
+            loads(distribute([LEFT, RIGHT], [cabled], 42, 80)), {(LEFT.name, "1 L1"): 100}
+        )
+
+    def test_pdus_with_the_same_name_stay_apart(self) -> None:
+        """Two added PDUs without a name are both called after their model."""
+        names: list[str] = []
+        for _ in range(3):
+            names.append(unique_name("AP8886", names))
+        self.assertEqual(names, ["AP8886", "AP8886 (2)", "AP8886 (3)"])
+        pdus = [Pdu(name, 22000, BANKS, planned=True) for name in names[:2]]
+        result = distribute(pdus, [Consumer("srv", 1400, 8, 2)], 42, 80)
+        self.assertEqual([pdu["feed_letter"] for pdu in result["pdus"].values()], ["a", "b"])
+        self.assertEqual(len(loads(result)), 2)
+
+    def test_edited_outlet_text_is_not_a_bank(self) -> None:
+        """One outlet with another text does not lower the limit of the banks."""
+        texts = [f"Bank {bank.replace(' ', ' / ')}" for bank in BANKS]
+        self.assertEqual(bank_names([*texts, "reserved", ""]), BANKS)
+        self.assertEqual(bank_names(["", "reserved"]), ("1",))
+        self.assertEqual(bank_names([]), ())
+        # A device on that outlet stays on its PDU, on the bank beside it.
+        device = Consumer("srv", 100, 8, 1, plugs=((RIGHT.name, "1"),))
+        self.assertEqual(
+            loads(distribute([LEFT, RIGHT], [device], 42, 80)), {(RIGHT.name, "5 L3"): 100}
+        )
+
+    def test_rack_that_starts_at_another_unit(self) -> None:
+        """The banks follow the unit numbers of the rack."""
+        units = bank_units(BANKS, 42, 10)
+        self.assertEqual((max(units["1 L1"]), min(units["6 L3"])), (51, 10))
 
 
 if __name__ == "__main__":

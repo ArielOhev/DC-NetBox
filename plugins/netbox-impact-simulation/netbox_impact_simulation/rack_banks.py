@@ -11,7 +11,6 @@ in the outlet name. Our PDUs are mostly fed from a busway, and the bank and phas
 are in the description of the outlet ("Bank 1 / L1"), from the device type.
 """
 
-import re
 from collections.abc import Iterable, Mapping, Sequence
 
 from core.models import ObjectType
@@ -19,16 +18,7 @@ from dcim.models import Device, PowerOutlet, PowerPort, Rack
 from dcim.utils import decompile_path_node
 from netbox.plugins import get_plugin_config
 
-from .impact.banks import WHOLE_PDU, Consumer, Pdu, distribute
-
-# How a device type describes the bank and the phase of an outlet.
-BANK = re.compile(r"^Bank (\d+) / (L[123])$")
-
-
-def bank_of(description: str) -> str:
-    """Return the bank and phase, such as "1 L1", or the one bank of a plain PDU."""
-    match = BANK.match(description or "")
-    return f"{match[1]} {match[2]}" if match else WHOLE_PDU
+from .impact.banks import Consumer, Pdu, bank_names, bank_of, distribute, unique_name
 
 
 def build(rack: Rack, devices: Sequence[Mapping]) -> dict | None:
@@ -43,12 +33,14 @@ def build(rack: Rack, devices: Sequence[Mapping]) -> dict | None:
             consumers.append(entry)
             continue
         device = entry["device"]
-        name = device.name if device else entry["name"]
+        name = (device.name if device else "") or entry["name"] or str(entry["device_type"])
+        name = unique_name(name, pdus)
         # A planned PDU has no outlets yet, only its device type has them.
         outlets = device.poweroutlets if device else entry["device_type"].poweroutlettemplates
-        banks = {bank_of(text) for text in outlets.values_list("description", flat=True)}
-        if banks:
-            pdus[name] = Pdu(name, capacity * 1000, tuple(sorted(banks)))
+        banks = bank_names(outlets.values_list("description", flat=True))
+        if not banks:
+            continue
+        pdus[name] = Pdu(name, capacity * 1000, banks, planned=not device or entry["moved"])
         if device:
             pdu_ids[device.pk] = name
 
@@ -58,6 +50,8 @@ def build(rack: Rack, devices: Sequence[Mapping]) -> dict | None:
         [_consumer(entry, plugs) for entry in consumers if entry["draw_w"]],
         int(rack.u_height),
         get_plugin_config("netbox_impact_simulation", "warning_percent"),
+        # A rack that the design adds has no first unit of its own.
+        int(getattr(rack, "starting_unit", 1)),
     )
 
 
@@ -102,5 +96,7 @@ def _consumer(entry: Mapping, plugs: Mapping[int, list]) -> Consumer:
         supplies=len(entry["power_ports"]),
         planned=entry["status"] == "planned",
         plugs=tuple(plugs.get(device.pk, ())) if stays else (),
+        # Without a choice for a supply the editor sends an empty text for it.
+        sides=tuple(letter for letter in entry["preferred_feed_legs"] or () if letter),
         ports=entry["power_ports"],
     )
