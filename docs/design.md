@@ -95,7 +95,7 @@ The consequence: `A01` and `A02` do not depend on a UPS or a busway. A simulated
 ### Audit model (`scripts/rack_utilization_alert.py`)
 
 - **Per-PSU draw & exclusions:** active device power draw (`allocated_draw`, with `maximum_draw` as fallback) is summed per PDU in kW. Blades (`blade`/`parent_device`) and passive/console roles (`patch-panel`, `odf`, `kvm-console`) are excluded from load totals; an active device missing draw data is reported as an informational note, not an error.
-- **2N capacity & threshold:** single-PDU reference capacity is `22.00 kW`, with an 80% overload threshold of `17.60 kW`. `NO REDUNDANCY` is flagged when fewer than two PDUs are present on a rack, and `OVERLOAD (>80%)` sets a non-zero exit code (`--strict` also fails on `NO REDUNDANCY`).
+- **2N capacity & threshold:** the reference capacity is the smallest PDU in the rack, because each PDU has to carry the whole rack when the other one fails: `22.00 kW` for an `AP8886`, `3.70 kW` for the single-phase `AP8959EU3`. The overload threshold is 80% of it. `NO REDUNDANCY` is flagged when fewer than two PDUs are present on a rack, and `OVERLOAD (>80%)` sets a non-zero exit code (`--strict` also fails on `NO REDUNDANCY`).
 - **Dynamic hierarchy & power path tracing:** the script climbs each rack's real `Location` chain (row, pod, room, with `N/A` fallback) and Site, traces power paths up to the connected UPS (showing a partial chain, or an empty value, when unconnected), and writes the full report to `--csv`.
 
 ### Simulate Impact (`plugins/netbox-impact-simulation`)
