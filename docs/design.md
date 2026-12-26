@@ -85,6 +85,25 @@ The consequence: `A01` and `A02` do not depend on a UPS or a busway. A simulated
 
 `A02-right-PDU` is a different model on purpose: a single-phase `AP8959EU3` instead of an `AP8886`. It was used to test switching an outlet off and on over SNMP. Its outlet numbers in NetBox differ from the inventory sheet, so do not run `create_server_power_cables.py --move A02-right-PDU`.
 
+#### Balance between the phases
+
+An `AP8886` has six banks of outlets, two on each phase, and each bank has its own 16A breaker (3,667 W). When one side of a rack fails, the PDU on the other side carries every device in full, so that is the load a bank must be able to take.
+
+In the racks with several servers (`A03`, `A05`-`A07`, `B02`, `B03`, `B05`-`B07`) the outlets in the inventory sheet spread the devices over L1, L2 and L3 as evenly as the devices allow. With one side failed, the fullest bank is at 68% (the UCS chassis in `B02`) and the others are at 57% or less. A device uses the same outlet number on the left and the right PDU. What remains uneven comes from the devices: a UCS chassis (2,500 W) is one load that cannot be split. The access switches in `A03`, `A07`, `B03` and `B07` have no power draw in NetBox and count as 0 W; they are on L1, which has the lowest load in those racks.
+
+To change the balance, edit the outlet columns in the sheet and run the script for the PDUs that changed, first with `--dry-run`:
+
+```bash
+python scripts/create_server_power_cables.py --move A03-left-PDU --move A03-right-PDU --dry-run
+```
+
+To undo it, run the same command with the sheet from before the change:
+
+```bash
+git show <commit>:data/Inventory/DC1_ROW_A_B_Inventory_Plan-v1.xlsx > /tmp/previous.xlsx
+python scripts/create_server_power_cables.py --inventory /tmp/previous.xlsx --move A03-left-PDU --move A03-right-PDU
+```
+
 ### Modeling decisions
 
 - **Building supply is a Power Panel + Power Feed, separate from the UPS.** Each side has its own main switchboard (`Power-A`, `Power-B`) at Location `DC01` (building level, not the server room), each with one Power Feed cabled into its UPS's `Input` power port, and one for the PDU on its side of `A01` and of `A02`. Two separate switchboards, rather than one panel with two feeds, means there is no single point of failure above the UPS, as in a real 2N / Tier III-IV design. The building panels, feeds and their 6 cables are set up by hand in the NetBox UI, not by a script; `scripts/create_power_infrastructure.py` knows their names only so its old-model teardown never deletes them.
