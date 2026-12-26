@@ -226,8 +226,17 @@ def ensure_front_port(
     fields: dict[str, Any] = {"name": name, "type": item["type"], owner_kind: owner.id}
     if "color" in item:
         fields["color"] = item["color"]
+    # A pass-through front port (e.g. MTP-MTP) declares `positions: N` and maps
+    # each of its positions 1..N straight onto the same rear-port position.
+    positions = item.get("positions", 1)
+    if positions > 1:
+        fields["positions"] = positions
+        expected = [(rear_port.id, pos) for pos in range(1, positions + 1)]
+    else:
+        expected = [(rear_port.id, rear_port_position)]
     mapping = [
-        {"rear_port": rear_port.id, "rear_port_position": rear_port_position, "position": 1}
+        {"rear_port": rid, "rear_port_position": pos, "position": pos if positions > 1 else 1}
+        for rid, pos in expected
     ]
 
     component = endpoint.get(**{f"{owner_kind}_id": owner.id}, name=name)
@@ -242,7 +251,7 @@ def ensure_front_port(
     changed = {
         key: value for key, value in fields.items() if current_value(component, key) != value
     }
-    if current_mapping != [(rear_port.id, rear_port_position)]:
+    if sorted(current_mapping) != expected:
         changed["rear_ports"] = mapping
     if changed:
         component.update(changed)

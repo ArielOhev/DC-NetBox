@@ -15,7 +15,7 @@ to the named outlet on its rack's left/right PDU:
   second cord for the Right Outlet column's (identical) value.
 
 PDU outlets are looked up by the exact name in the sheet (e.g.
-"Bank1-C13-1") on "<rack>-left-PDU"/"<rack>-right-PDU".
+"7") on "<rack>-left-PDU"/"<rack>-right-PDU".
 
 Usage (from the repo root, with the venv active):
     python scripts/create_server_power_cables.py

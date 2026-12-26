@@ -7,6 +7,7 @@ import os
 PLUGINS = [
     "netbox_topology_views",
     "netbox_diode_plugin",
+    "netbox_floorplan",
 ]
 
 PLUGINS_CONFIG = {

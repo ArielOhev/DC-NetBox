@@ -4,7 +4,7 @@
 #
 # netbox and netbox-worker run OUR custom image (built by
 # `./docker/netbox.sh build`, see docker/Dockerfile-Plugins) instead of the
-# plain upstream image, because it has our plugins (Topology View, Diode)
+# plain upstream image, because it has our plugins (Topology View, Diode, Floorplan)
 # installed. pull_policy: never stops Compose from trying to pull it from a
 # registry - it only exists locally, built on this machine.
 services:
