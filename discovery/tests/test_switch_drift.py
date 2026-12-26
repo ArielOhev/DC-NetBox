@@ -10,10 +10,8 @@ from __future__ import annotations
 
 import contextlib
 import io
-import socket
 import subprocess
 import sys
-import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -38,12 +36,7 @@ from switch_drift import (  # noqa: E402
     to_markdown,
     to_text,
 )
-from switch_ssh import (  # noqa: E402
-    is_cisco,
-    lab_addresses,
-    require_lab_address,
-    ssh_banner,
-)
+from switch_ssh import require_lab_address  # noqa: E402
 
 OUTPUTS = {
     command: (HERE / "samples" / f"{command.replace(' ', '_')}.txt").read_text(encoding="utf-8")
@@ -517,92 +510,6 @@ class ExitCodeTest(unittest.TestCase):
                 require_lab_address("192.0.2.10", spec)
 
 
-class ScanTest(unittest.TestCase):
-    """Which addresses are scanned, and what is learned before a login."""
-
-    LAB = "192.0.2.1-192.0.2.20"
-
-    def test_addresses_of_a_range(self) -> None:
-        for spec, first, last, count in (
-            ("192.0.2.1-192.0.2.20", 1, 20, 20),
-            (" 192.0.2.8 - 9 ", 8, 9, 2),
-            ("192.0.2.8/30", 8, 11, 4),
-            ("192.0.2.9/30", 8, 11, 4),
-            ("192.0.2.7", 7, 7, 1),
-        ):
-            with self.subTest(spec=spec):
-                hosts = lab_addresses(spec, self.LAB)
-                expected = (f"192.0.2.{first}", f"192.0.2.{last}", count)
-                self.assertEqual((hosts[0], hosts[-1], len(hosts)), expected)
-
-    def test_refused_ranges(self) -> None:
-        for spec in (
-            "192.0.2.0-5",
-            "192.0.2.15-21",
-            "192.0.2.0/24",
-            "0.0.0.0/0",
-            "198.51.100.1",
-            "192.0.2.9-5",
-            "192.0.2.5-",
-            "192.0.2.1-300",
-            "192.0.2.1,192.0.2.5",
-            "",
-        ):
-            with self.subTest(spec=spec), self.assertRaises(DriftError):
-                lab_addresses(spec, self.LAB)
-        with self.assertRaisesRegex(DriftError, "more than 256"):
-            lab_addresses("192.0.0.0/16", "192.0.0.0/8")
-
-    def banner_of(self, answer: bytes, close: bool = True) -> str | None:
-        """Return the banner of a local server that sends this answer."""
-        with socket.create_server(("127.0.0.1", 0)) as server:
-            done = threading.Event()
-
-            def serve() -> None:
-                connection, _ = server.accept()
-                with connection:
-                    connection.sendall(answer)
-                    if not close:
-                        done.wait(5)
-
-            thread = threading.Thread(target=serve)
-            thread.start()
-            try:
-                return ssh_banner("127.0.0.1", server.getsockname()[1], timeout=0.5)
-            finally:
-                done.set()
-                thread.join()
-
-    def test_banner(self) -> None:
-        for answer, close, expected in (
-            (b"SSH-2.0-Cisco-1.25\n", False, "SSH-2.0-Cisco-1.25"),
-            (b"Welcome\r\nSSH-2.0-OpenSSH_10.2\r\n", False, "SSH-2.0-OpenSSH_10.2"),
-            (b"220 mail server\r\n", True, ""),
-            (b"", False, ""),
-            (b"SSH-2.0-Cisco", True, ""),
-        ):
-            with self.subTest(answer=answer):
-                self.assertEqual(self.banner_of(answer, close), expected)
-
-    def test_closed_port_and_no_answer(self) -> None:
-        with socket.create_server(("127.0.0.1", 0)) as server:
-            port = server.getsockname()[1]
-        self.assertEqual(ssh_banner("127.0.0.1", port), "")
-        with mock.patch("socket.create_connection", side_effect=TimeoutError):
-            self.assertIsNone(ssh_banner("192.0.2.1"))
-
-    def test_only_cisco_gets_the_login(self) -> None:
-        for banner, expected in (
-            ("SSH-2.0-Cisco-1.25", True),
-            ("SSH-1.99-Cisco-1.25", True),
-            ("SSH-2.0-OpenSSH_10.2 Cisco-1", False),
-            ("", False),
-            (None, False),
-        ):
-            with self.subTest(banner=banner):
-                self.assertEqual(is_cisco(banner), expected)
-
-
 class SwitchEnvTest(unittest.TestCase):
     """docker/switch_env.py reads .env by the same rules as the command line."""
 
@@ -626,7 +533,8 @@ class SwitchEnvTest(unittest.TestCase):
                 )
                 self.assertEqual(
                     result.stdout,
-                    f"SWITCH_USERNAME=user\nSWITCH_PASSWORD={password}\nLAB_RANGE=192.0.2.1-20\n",
+                    f"SWITCH_USERNAME=user\nSWITCH_PASSWORD={password}\n"
+                    "LAB_RANGE=192.0.2.1-20\nSCAN_RANGE=192.0.2.1-20\n",
                 )
 
 

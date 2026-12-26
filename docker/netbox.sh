@@ -94,7 +94,7 @@ sync_plugin_files() {
   rm -rf "${NBD_DIR}/switch_comparison"
   mkdir "${NBD_DIR}/switch_comparison"
   cp "${SCRIPT_DIR}/../discovery/switch_drift.py" "${SCRIPT_DIR}/../discovery/switch_ssh.py" \
-    "${NBD_DIR}/switch_comparison/"
+    "${SCRIPT_DIR}/../discovery/network_scan.py" "${NBD_DIR}/switch_comparison/"
 }
 
 write_switch_login() {
@@ -106,8 +106,8 @@ write_switch_login() {
   if (umask 077 && "${DOCKER[@]}" run --rm -i --entrypoint /opt/netbox/venv/bin/python "${IMAGE}" \
     -c "$(cat "${SCRIPT_DIR}/switch_env.py")" < "${repo_env}" > "${file}.new"); then
     mv "${file}.new" "${file}"
-    # The web container shows the lab range in the form of the script. It gets no login.
-    grep '^LAB_RANGE=' "${file}" > "${NBD_DIR}/env/lab.env"
+    # The web container shows both ranges in the form of the script. It gets no login.
+    grep -E '^(LAB|SCAN)_RANGE=' "${file}" > "${NBD_DIR}/env/lab.env"
   else
     rm -f "${file}.new"
     echo "The switch login was not read from .env. If the image is old, run: ./docker/netbox.sh build" >&2

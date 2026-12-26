@@ -11,9 +11,11 @@ import sys
 
 from dotenv import dotenv_values
 
-NAMES = ("SWITCH_USERNAME", "SWITCH_PASSWORD", "LAB_RANGE")
+NAMES = ("SWITCH_USERNAME", "SWITCH_PASSWORD", "LAB_RANGE", "SCAN_RANGE")
 
 values = dotenv_values(stream=io.StringIO(sys.stdin.read()))
+# What may be scanned is the lab, unless .env says more.
+values["SCAN_RANGE"] = values.get("SCAN_RANGE") or values.get("LAB_RANGE")
 for name in NAMES:
     value = values.get(name) or ""
     if "\n" in value or "\r" in value:

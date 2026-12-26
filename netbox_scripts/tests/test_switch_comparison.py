@@ -11,6 +11,7 @@ create a test database, so they are not part of scripts/verify.sh. On a separate
 
 import logging
 import sys
+import threading
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -32,6 +33,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 import switch_comparison  # noqa: E402
+from network_scan import Found  # noqa: E402
 from switch_drift import COMMANDS, DriftError  # noqa: E402
 
 # The saved output of discovery/tests: LAB-SW with four ports and Vlan10.
@@ -44,11 +46,13 @@ OUTPUTS = {
     command: (SAMPLES / f"{command.replace(' ', '_')}.txt").read_text(encoding="utf-8")
     for command in COMMANDS
 }
-CISCO = "SSH-2.0-Cisco-1.25"
+CISCO = Found(True, "SSH-2.0-Cisco-1.25")
+LINUX = Found(True, "SSH-2.0-OpenSSH_10.2")
 ENVIRONMENT = {
     "SWITCH_USERNAME": "the-user",
     "SWITCH_PASSWORD": "the-secret",
     "LAB_RANGE": "192.0.2.1-20",
+    "SCAN_RANGE": "192.0.2.1-30",
 }
 
 
@@ -101,11 +105,11 @@ class SwitchComparisonTest(TestCase):
         code: str = "",
         outputs: dict | Exception | Callable = OUTPUTS,
         addresses: str = "192.0.2.10",
-        banners: dict[str, str] | None = None,
+        network: dict[str, Found] | None = None,
     ) -> tuple[str, str]:
         """Run the script like NetBox does. Returns the output and the job log.
 
-        Without banners, every address of the range answers like a Cisco switch.
+        Without a network, every address of the range answers like a Cisco switch.
         """
         request = RequestFactory().post("/")
         request.id = uuid.uuid4()
@@ -122,7 +126,8 @@ class SwitchComparisonTest(TestCase):
                 switch_comparison,
                 "scan",
                 side_effect=lambda hosts: {
-                    host: CISCO if banners is None else banners.get(host) for host in hosts
+                    host: CISCO if network is None else network.get(host, Found(False))
+                    for host in hosts
                 },
             ) as self.scan,
             mock.patch.object(switch_comparison, "read_switch", **answer) as self.read_switch,
@@ -231,7 +236,7 @@ class SwitchComparisonTest(TestCase):
 
     def test_range_outside_the_lab(self) -> None:
         """Nothing is sent at all, also when only a part of the range is outside."""
-        for addresses in ("192.0.2.1-21", "192.0.2.0/28", "192.0.2.21", "192.0.2.9-5", "lab", ""):
+        for addresses in ("192.0.2.1-31", "192.0.2.0/28", "192.0.2.31", "192.0.2.9-5", "lab", ""):
             with (
                 self.subTest(addresses=addresses),
                 self.assertRaisesMessage(AbortScript, "Not compared"),
@@ -239,20 +244,22 @@ class SwitchComparisonTest(TestCase):
                 self.run_script(addresses=addresses)
             self.scan.assert_not_called()
             self.read_switch.assert_not_called()
-        with self.assertRaisesMessage(AbortScript, "Allowed: 192.0.2.1-20. To change it"):
-            self.run_script(addresses="192.0.2.1-21")
+        with self.assertRaisesMessage(AbortScript, "Allowed: 192.0.2.1-30. To change it"):
+            self.run_script(addresses="192.0.2.1-31")
 
     def test_every_address_is_in_one_line(self) -> None:
         """Each kind of answer, and the login goes once, only to the Cisco switches."""
-        for address in ("192.0.2.2/32", "192.0.2.4/24"):
+        for address in ("192.0.2.2/32", "192.0.2.4/24", "192.0.2.22/24"):
             IPAddress.objects.create(address=address)
-        banners = {
-            "192.0.2.1": "SSH-2.0-OpenSSH_10.2",
-            "192.0.2.2": "SSH-2.0-OpenSSH_10.2",
-            "192.0.2.3": "",
+        network = {
+            "192.0.2.1": LINUX,
+            "192.0.2.2": LINUX,
+            "192.0.2.3": Found(True, ports=(9100,), name="PRINTER"),
             "192.0.2.5": CISCO,
             "192.0.2.6": CISCO,
             "192.0.2.10": CISCO,
+            "192.0.2.21": CISCO,
+            "192.0.2.22": CISCO,
         }
 
         def answer(host: str, *_: str) -> dict[str, str]:
@@ -260,19 +267,22 @@ class SwitchComparisonTest(TestCase):
                 raise DriftError("no login.")
             return OUTPUTS
 
-        output, log = self.run_script(outputs=answer, addresses="192.0.2.1-12", banners=banners)
+        output, log = self.run_script(outputs=answer, addresses="192.0.2.1-23", network=network)
         rows = {
             line.split("  ")[0]: line for line in output.split("\n\n\n")[0].splitlines()[4:-2]
         }
         expected = {
-            "192.0.2.1": "nothing OpenSSH_10.2 not in NetBox, name not read",
-            "192.0.2.2": "address only OpenSSH_10.2 name not read",
-            "192.0.2.3": "nothing answers, but not over SSH not in NetBox, name not read",
+            "192.0.2.1": "nothing OpenSSH_10.2 not in NetBox: name unknown",
+            "192.0.2.2": "address only OpenSSH_10.2 not compared: not a Cisco switch",
+            "192.0.2.3": "nothing PRINTER, looks like a printer not in NetBox",
             "192.0.2.4": "address only no answer not reachable, not compared",
             "192.0.2.5": "nothing LAB-SW (IOSv, serial number 9TESTSERIAL) not in NetBox",
             "192.0.2.6": "nothing a Cisco switch name not read: no login.",
             "192.0.2.10": "OLD LAB-SW different name, 3 other differences",
-            "192.0.2.7-192.0.2.9, 192.0.2.11-192.0.2.12": "nothing no answer no answer",
+            "192.0.2.21": "nothing a Cisco switch not in NetBox: no login outside LAB_RANGE",
+            "192.0.2.22": "address only a Cisco switch not compared: no login outside LAB_RANGE",
+            "192.0.2.7-192.0.2.9, 192.0.2.11-192.0.2.20, 192.0.2.23": "nothing no answer "
+            "no answer",
         }
         self.assertEqual(
             {key: " ".join(row.split()[key.count(" ") + 1 :]) for key, row in rows.items()},
@@ -286,6 +296,37 @@ class SwitchComparisonTest(TestCase):
         self.assertEqual(log.count("**[Yes, update NetBox]"), 1)
         self.assertEqual(Device.objects.count(), 2)
 
+    def test_documented_switch_that_does_not_answer(self) -> None:
+        """It gets a warning of its own, unlike an address without a device."""
+        IPAddress.objects.create(address="192.0.2.11/24")
+        for found, reason in (
+            (Found(False), "there is no answer"),
+            (Found(True), "no answer over SSH"),
+            (LINUX, "not a Cisco switch"),
+        ):
+            with self.subTest(reason=reason):
+                network = {"192.0.2.10": found}
+                _, log = self.run_script(addresses="192.0.2.10-11", network=network)
+                self.assertIn(f"OLD (192.0.2.10) was not compared: {reason}", log)
+                self.assertNotIn("(192.0.2.11)", log)
+                self.assertIn("warning", [line["status"] for line in self.script.messages])
+
+    def test_slow_switch(self) -> None:
+        """It is listed as not read, and the others are still compared."""
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def answer(host: str, *_: str) -> dict[str, str]:
+            if host == "192.0.2.11":
+                release.wait(20)
+            return OUTPUTS
+
+        with mock.patch.object(switch_comparison, "READ_SECONDS", 2):
+            output, _ = self.run_script(outputs=answer, addresses="192.0.2.10-11")
+        self.assertIn("different name, 3 other differences", output)
+        self.assertIn("name not read: It was not read within 2 seconds.", output)
+        self.assertTrue(self.script.failed)
+
     def test_same_name(self) -> None:
         """A switch with the documented name is shown as such, not as identical."""
         Device.objects.filter(pk=self.device.pk).update(name="LAB-SW")
@@ -296,6 +337,9 @@ class SwitchComparisonTest(TestCase):
         ObjectPermission.objects.all().delete()
         output, log = self.run_script()
         self.assertIn("something that you may not view", output)
+        self.assertNotIn("LAB-SW", output + log)
+        self.assertNotIn("9TESTSERIAL", output + log)
+        self.read_switch.assert_not_called()
         self.assertNotIn("OLD", output + log)
         self.assertNotIn("code=", log)
 
@@ -341,7 +385,7 @@ class SwitchComparisonTest(TestCase):
         self.allow("change", Device, Interface)
         Device.objects.filter(name="TOR-A").update(name="lab-sw")
         output, log = self.run_script()
-        self.assertIn("LAB-SW (NetBox has another device with this name)", output)
+        self.assertIn("LAB-SW (NetBox cannot take this name)", output)
         self.assertNotIn("Hostname", log.split("**Update NetBox")[1])
         self.run_script("yes", self.shown_code(log))
         self.device.refresh_from_db()

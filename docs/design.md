@@ -326,7 +326,7 @@ Without `--device`, the switch is found by its address `192.168.1.99`, so the sc
 
 #### In the NetBox UI, with an update after approval (`netbox_scripts/switch_comparison.py`)
 
-A custom script, under **Customization > Scripts > Switch Comparison**. It scans an address range, compares every switch that it finds in the same way as above, and can copy the changes to NetBox:
+A custom script, under **Customization > Scripts > Switch Comparison**. It scans an address range, says what is at every address, compares every switch that it finds in the same way as above, and can copy the changes to NetBox:
 
 1. **Report:** type the range and press **Run Script**. The form starts with `LAB_RANGE` from `.env`. A range can be `192.168.1.80-192.168.1.99`, `192.168.1.80-99`, `192.168.1.80/28` or one address. Nothing is changed.
 2. **Question:** for every switch that is different, the result asks "Update NetBox to match the switch?", lists what would change, and has a link **Yes, update NetBox**.
@@ -338,23 +338,25 @@ The report starts with a list of the addresses. An example with invented names:
 Address               In NetBox  On the network                            Result
 --------------------  ---------  ----------------------------------------  -----------------------------------
 192.0.2.2             ACCESS-1   LAB-SW                                    different name, 1 other difference
-192.0.2.1             nothing    OpenSSH_10.2                              not in NetBox, name not read
+192.0.2.1             nothing    looks like a router or DNS server         not in NetBox: name unknown
 192.0.2.3             ACCESS-2   no answer                                 not reachable, not compared
 192.0.2.4             nothing    NEW-SW (IOSv, serial number 9TESTSERIAL)  not in NetBox
-192.0.2.5-192.0.2.20  nothing    no answer                                 no answer
+192.0.2.5             nothing    OFFICE-PRINTER, looks like a printer      not in NetBox
+192.0.2.6-192.0.2.20  nothing    no answer                                 no answer
 ```
 
-- **Only inside the lab:** a range that is not completely inside `LAB_RANGE` is refused before anything is sent. To allow more, change `LAB_RANGE` in `.env` and run `./docker/netbox.sh up`.
-- **What is scanned:** only SSH (TCP port 22), for up to 3 seconds per address. A device that ignores this port looks like "no answer".
-- **Names** can be read only from a Cisco switch that accepts the login. Any other device is listed without its name.
+- **What may be scanned** is `SCAN_RANGE` in `.env`. Without it, that is the lab range. A range that is not completely inside is refused before anything is sent. To allow more, change it and run `./docker/netbox.sh up`. The discovery agent does not read this setting, so it never stores a home device in NetBox.
+- **Which login:** the switch login goes only to an address that is inside `LAB_RANGE` and whose SSH banner is of a Cisco switch. Everything else is asked without a login (`discovery/network_scan.py`): a few well-known TCP ports, the name over mDNS, NetBIOS and a DNS server in the scanned range, and the title of the first web page.
+- **What stays unknown:** many devices, phones above all, do not say what they are. "Looks like" is a guess from an open port, and a name is whatever the device says. The manufacturer is not known, because the hardware address does not reach the container. A device that is off or asleep looks like "no answer".
+- **"No answer"** means that nothing uses the address. This works only in the server's own network. In another network, a free address can look like a device that says nothing about itself.
 - **In NetBox** means that the address is the management address (`oob_ip` or primary IPv4) of exactly one device. Otherwise nothing is compared, and the report says so. An unknown device is only reported; adding it is the work of the discovery agent.
-- **What can be copied:** the hostname, the description of a port, and whether a port is enabled. Serial number, model, IP addresses, missing ports and cables are only shown, because each of them can also mean that the wrong equipment was found. A name that another device in NetBox has is only shown too.
+- **What can be copied:** the hostname, the description of a port, and whether a port is enabled. Serial number, model, IP addresses, missing ports and cables are only shown, because each of them can also mean that the wrong equipment was found. A name that NetBox cannot take, because another device has it, is only shown too.
 - **Only what was shown:** the approval reads the switch and NetBox again. The code stands for the address and the exact list of differences. If the list is another one now, nothing is written and the new report is shown.
 - **All or nothing:** if one of the changes fails, none is saved. Every change is in the change log under the user who approved it.
-- **A switch that cannot be read** does not stop the others, and is never reported as equal.
+- **A switch that cannot be read** does not stop the others, and is never reported as equal. That includes one that does not finish within the 2 minutes for all switches. A device of NetBox that does not answer gets a warning.
 - **Never on the switch:** when the switch is the wrong side, a person fixes it there.
 
-Setup: `./docker/netbox.sh build` and `up` (the image needs `netmiko`, and `up` passes the switch login and `LAB_RANGE` from `.env` to `netbox-worker`, and only `LAB_RANGE` to the web container). Then upload `netbox_scripts/switch_comparison.py` under **Customization > Scripts**. After a change in this repository, do both again: the image has the shared code, and NetBox has the script. Custom Scripts are deprecated in NetBox 4.7, so this has to move to a plugin before an upgrade that removes them, like the PDU scripts.
+Setup: `./docker/netbox.sh build` and `up` (the image needs `netmiko`, and `up` passes the switch login and both ranges from `.env` to `netbox-worker`, and only the ranges to the web container). Then upload `netbox_scripts/switch_comparison.py` under **Customization > Scripts**. After a change in this repository, do both again: the image has the shared code, and NetBox has the script. Custom Scripts are deprecated in NetBox 4.7, so this has to move to a plugin before an upgrade that removes them, like the PDU scripts.
 
 The comparison (`discovery/switch_drift.py`) is separate from the SSH and NetBox access, and both programs use it. `./scripts/verify.sh` tests it with saved output. The live comparison is not part of `verify.sh`, because EVE-NG is usually off. The tests of the NetBox script need a NetBox with permission to create a test database; the command is in `netbox_scripts/tests/test_switch_comparison.py`.
 
