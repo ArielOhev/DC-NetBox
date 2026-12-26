@@ -1,0 +1,29 @@
+# Row Z: the rack with the two central HDF fiber panels that all data cables
+# between the rows pass through. Read by scripts/create_data_cabling.py, together
+# with data_cables.csv. The rack type and device type must exist first
+# (scripts/import_device_types.py).
+
+location:
+  name: ROW-Z
+  slug: row-z
+  status: active
+  parent: server-room-01
+
+rack:
+  name: Z01
+  status: active
+  rack_type: apc-ar3150
+
+devices:
+  - name: dc1-z01-hdf01
+    device_type: fibernet-hdf-4u-mtp-mtp-48
+    role: odf
+    position: 35
+    face: front
+    status: active
+  - name: dc1-z01-hdf02
+    device_type: fibernet-hdf-4u-mtp-mtp-48
+    role: odf
+    position: 31
+    face: front
+    status: active

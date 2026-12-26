@@ -12,7 +12,7 @@ Engineering reference for `DC-Netbox-Lab`: facility hierarchy, rack and device m
 - **Facility layout:** a single server room (`Server-Room-01`) housing the racks, UPS units, busways, and all distribution gear. There is no separate electrical room, as in many small/edge data centers.
 - **2N power architecture:** two fully independent paths (A and B), from building switchboards and feeds through UPS units and busways down to rack PDUs and dual-PSU devices.
 - **Automation & discovery:** Python (`pynetbox`) for bulk provisioning and power utilization auditing, Ansible (`netbox.netbox`) for dynamic inventory, compliance reports and SSH fact checks, and **NetBox Diode** + **Orb** for live discovery against `EVE-NG`.
-- **Out of scope:** VLAN segmentation and L2 ToR-to-Core data cabling (see [section 4](#4-power-chain--audit-model)); this lab is focused on DCIM modeling, power, and discovery, not network routing.
+- **Out of scope:** VLAN segmentation and routing. The data cables between the switches are modeled as physical links only (see [Data cabling](#data-cabling)); no server has a documented network link.
 
 ---
 
@@ -83,6 +83,8 @@ NetBox calculates a rack's Power Utilization only from Power Feeds that are assi
 
 The consequence: `A01` and `A02` do not depend on a UPS or a busway. A simulated UPS failure does not affect them.
 
+`A02-right-PDU` is a different model on purpose: a single-phase `AP8959EU3` instead of an `AP8886`. It was used to test switching an outlet off and on over SNMP. Its outlet numbers in NetBox differ from the inventory sheet, so do not run `create_server_power_cables.py --move A02-right-PDU`.
+
 ### Modeling decisions
 
 - **Building supply is a Power Panel + Power Feed, separate from the UPS.** Each side has its own main switchboard (`Power-A`, `Power-B`) at Location `DC01` (building level, not the server room), each with one Power Feed cabled into its UPS's `Input` power port, and one for the PDU on its side of `A01` and of `A02`. Two separate switchboards, rather than one panel with two feeds, means there is no single point of failure above the UPS, as in a real 2N / Tier III-IV design. The building panels, feeds and their 6 cables are set up by hand in the NetBox UI, not by a script; `scripts/create_power_infrastructure.py` knows their names only so its old-model teardown never deletes them.
@@ -98,9 +100,15 @@ The consequence: `A01` and `A02` do not depend on a UPS or a busway. A simulated
 - **2N capacity & threshold:** the reference capacity is the smallest PDU in the rack, because each PDU has to carry the whole rack when the other one fails: `22.00 kW` for an `AP8886`, `3.70 kW` for the single-phase `AP8959EU3`. The overload threshold is 80% of it. `NO REDUNDANCY` is flagged when fewer than two PDUs are present on a rack, and `OVERLOAD (>80%)` sets a non-zero exit code (`--strict` also fails on `NO REDUNDANCY`).
 - **Dynamic hierarchy & power path tracing:** the script climbs each rack's real `Location` chain (row, pod, room, with `N/A` fallback) and Site, traces power paths up to the connected UPS (showing a partial chain, or an empty value, when unconnected), and writes the full report to `--csv`.
 
+### Data cabling
+
+161 data cables connect the switches through the fiber panels: switch, `ODF` in the rack, the two central `HDF` panels in rack `Z01`, `ODF` in the other rack, switch. Together they form 21 complete links between switches; most of the other cables are trunks between panels that no equipment uses yet. The only cabled server port, `iDRAC` of `dc1-p1-a2-dell-srv01`, ends at an open panel port.
+
+The cables are listed in `data/Inventory/data_cables.csv` and rack `Z01` in `data/Inventory/Z01.yml`. `scripts/create_data_cabling.py` creates them; `--export` rewrites the cable file from NetBox.
+
 ### Simulate Impact (`plugins/netbox-impact-simulation`)
 
-Our own small NetBox plugin. It adds a **Simulate Impact** tab to the page of every device with power outlets (UPS, busway, rack PDU) and shows what happens if that device fails. More failed devices can be added to the same simulation, e.g. `UPS-A` and `B05-right-PDU`.
+Our own small NetBox plugin. It adds a **Simulate Impact** tab to the page of every device that has power outlets, interfaces, panel ports or device bays (UPS, busway, rack PDU, switch, server, chassis, HDF, ODF), and shows what happens if that device fails. More failed devices can be added to the same simulation, e.g. `UPS-A` and `B05-right-PDU`.
 
 | Shown | Meaning |
 | :--- | :--- |
@@ -108,6 +116,9 @@ Our own small NetBox plugin. It adds a **Simulate Impact** tab to the page of ev
 | Lost redundancy | Equipment that lost a feed and still runs, with the PDU that still feeds it |
 | Load on the surviving side | kW before and after for each UPS and rack PDU that takes over load, with a warning above 80% |
 | Affected power path | The failed devices, the busway and PDUs that lost power with them, and a transfer switch that lost one of its inputs |
+| Links down | Every data link that fell, from interface to interface, with the panels between them |
+| No link left / Fewer links | Devices that still run but lost all or some of their links; a device on its last link is marked |
+| Incomplete cabling | Ports that are cabled through a failed device, but whose cables do not reach another interface in NetBox. They are not counted as links |
 
 - **Read-only.** No models, no migrations, no writes. See [SECURITY.md](SECURITY.md) for permissions.
 - **A plugin, not a Custom Script:** Custom Scripts are deprecated in NetBox 4.7.
@@ -115,10 +126,12 @@ Our own small NetBox plugin. It adds a **Simulate Impact** tab to the page of ev
 - **Load:** the sum of `allocated_draw` (or `maximum_draw`) of the equipment. When one power supply loses its feed, its share moves to the others. The draw on the UPS `Input` is a rating and is not counted.
 - **Capacity** comes from `PLUGINS_CONFIG` in `docker/configuration/plugins.py`, by device type: UPS 200 kW, `AP8886` rack PDU 22 kW, `AP8959EU3` (16A single-phase, `A02-right-PDU`) 3.7 kW.
 - **Blades** follow their chassis and are counted separately. Passive gear without power ports is never reported.
-- **Layers:** the calculation (`impact/`) does not import Django or NetBox. `engine.py` takes the failed devices and runs one module per layer; `power.py` is the first. Its `out_of_service` result is where a network layer starts.
+- **Links** come from the paths that NetBox traces from each interface, so a panel is followed from its front port to its rear port. A link needs connected cables, enabled ports, and devices that are in operation all the way.
+- **Direct links only.** The page does not say whether a device can still reach the core through its neighbours.
+- **Layers:** the calculation (`impact/`) does not import Django or NetBox. `engine.py` takes the failed devices and runs one module per layer. `network.py` starts from the `out_of_service` result of `power.py`, so a switch that loses power also takes its links down.
 - **Speed:** the number of database queries is fixed, however many devices there are.
 
-`./scripts/verify.sh` runs the tests of the calculation and compares the live NetBox with the results expected from this design. The tests of the page need a NetBox with permission to create a test database: `manage.py test netbox_impact_simulation`.
+`./scripts/verify.sh` runs the tests of the calculation and compares the live NetBox with the results expected from this design. The expected links are worked out from the cable file, separately from the plugin. The tests of the page need a NetBox with permission to create a test database: `manage.py test netbox_impact_simulation`.
 
 ### Quantities
 
@@ -220,6 +233,7 @@ Known gaps, left open on purpose:
 - MAC addresses and management IPs for Blades, Blade Chassis and KVM Console/Switch, deferred to be handled separately.
 - Two DeviceTypes (`UCSB-5108-AC2`, `UCSB-B200-M5`) still missing a final weight value.
 - A handful of DeviceTypes still missing or have mismatched catalog images.
+- The two HDF panels in `Z01` have no serial number, and their DeviceType has no weight: no datasheet for this panel was found, and no value was made up. Until then `report_data_quality.yml` lists both panels and `report_rack_weight.yml` flags `Z01`.
 
 </details>
 
@@ -289,4 +303,4 @@ Screenshots, SVG architecture & 2N power-chain diagrams, automated Topology View
 | :--- | :--- | :--- |
 | **Topology View** | Yes, in Stage 4 | Visualizes the UPS→Busway→PDU→device power chain (every hop a real Cable) and ToR↔Core cabling. |
 | **NetBox Diode** | Yes, in Stage 6 | Native NetBox discovery; no second scanning tool to run. |
-| **Impact Simulation** (our own) | Yes, after Stage 7 | Shows what fails with a UPS, busway or rack PDU. See [section 4](#simulate-impact-pluginsnetbox-impact-simulation). |
+| **Impact Simulation** (our own) | Yes, after Stage 7 | Shows what fails with a power, network or server device. See [section 4](#simulate-impact-pluginsnetbox-impact-simulation). |

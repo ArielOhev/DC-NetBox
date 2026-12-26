@@ -1,13 +1,14 @@
-"""Turn the ids of a power impact into rows for the page and the command."""
+"""Turn the ids of an impact into rows for the page and the command."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-from dcim.models import Device
+from dcim.models import Device, Interface
 from django.db.models import QuerySet
 from netbox.plugins import get_plugin_config
 
 from .impact.engine import Impact
+from .impact.network import DeviceLinks
 from .impact.power import PowerTopology
 
 PLUGIN = "netbox_impact_simulation"
@@ -65,6 +66,8 @@ class PowerReport:
     """The power section of the page."""
 
     failed: list[Device]
+    # The failed devices that are a UPS, busway or PDU.
+    path_failed: list[Device]
     failed_without_feed: list[Device]
     path_unpowered: list[Device]
     path_lost_redundancy: list[Device]
@@ -169,8 +172,10 @@ def build_power_report(
     # The UPS first, then the PDUs by rack.
     loads.sort(key=lambda row: -(row.capacity_kw or 0))
 
+    failed = _sorted_devices(impact.failed, devices)
     return PowerReport(
-        failed=_sorted_devices(impact.failed, devices),
+        failed=failed,
+        path_failed=[device for device in failed if device.power_outlet_count],
         failed_without_feed=_sorted_devices(power.failed_without_feed, devices),
         path_lost_redundancy=_sorted_devices(power.path_lost_redundancy, devices),
         path_unpowered=_sorted_devices(power.path_unpowered, devices),
@@ -182,4 +187,136 @@ def build_power_report(
         hidden=len(affected - devices.keys()),
         hidden_loads=len(changed.keys() - devices.keys()),
         without_draw=len(power.without_draw),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class LinkRow:
+    """One link that fell."""
+
+    # The side that is out of service comes first, if there is one.
+    near: Interface
+    # None when the link leaves the site.
+    far: Interface | None
+    through: list[Device]
+    # The devices on this link that are out of service.
+    causes: list[Device]
+
+
+@dataclass(frozen=True, slots=True)
+class OpenPathRow:
+    """An interface whose cables end before they reach another interface."""
+
+    interface: Interface
+    through: list[Device]
+
+
+@dataclass(frozen=True, slots=True)
+class LinkCountRow:
+    """A surviving device and its number of links."""
+
+    device: Device
+    links: DeviceLinks
+
+
+@dataclass(frozen=True, slots=True)
+class NetworkReport:
+    """The network section of the page."""
+
+    links_down: list[LinkRow]
+    isolated: list[LinkCountRow]
+    reduced: list[LinkCountRow]
+    open_paths: list[OpenPathRow]
+    # Links and devices that the user has no permission to view in full.
+    hidden_links: int
+    hidden_open_paths: int
+    hidden_devices: int
+
+    @property
+    def last_link(self) -> list[LinkCountRow]:
+        """Devices that run on one last link."""
+        return [row for row in self.reduced if row.links.after == 1]
+
+    @property
+    def is_empty(self) -> bool:
+        """True when no link fell."""
+        return not (self.links_down or self.hidden_links)
+
+
+def build_network_report(
+    impact: Impact, viewable: QuerySet[Device], viewable_interfaces: QuerySet[Interface]
+) -> NetworkReport:
+    """Build the report with two queries, showing only what the user may view.
+
+    A link or path is left out and counted when any device or interface on it
+    is hidden, because the rest of the row would tell where the hidden one is.
+    """
+    network = impact.network
+    out_of_service = impact.power.out_of_service
+    affected = network.isolated.keys() | network.reduced.keys()
+    on_paths = frozenset().union(
+        *(link.devices for link in network.links_down),
+        *(path.devices for path in network.open_paths),
+    )
+    related = viewable.filter(pk__in=affected | on_paths).select_related(
+        "role", "rack", "device_type__manufacturer"
+    )
+    devices = {device.pk: device for device in related}
+    interface_ids = {
+        port.id for link in network.links_down for port in (link.a, link.b) if port
+    } | {path.port.id for path in network.open_paths}
+    interfaces = {
+        interface.pk: interface for interface in viewable_interfaces.filter(pk__in=interface_ids)
+    }
+    for interface in interfaces.values():
+        # Reuse the loaded device, so that the page needs no query per row.
+        if interface.device_id in devices:
+            interface.device = devices[interface.device_id]
+
+    links_down = []
+    for link in network.links_down:
+        ends = [port for port in (link.a, link.b) if port]
+        if link.devices - devices.keys() or any(port.id not in interfaces for port in ends):
+            continue
+        ends.sort(
+            key=lambda port: (
+                port.device_id not in out_of_service,
+                devices[port.device_id].name or "",
+                interfaces[port.id]._name,
+            )
+        )
+        shown = [interfaces[port.id] for port in ends]
+        links_down.append(
+            LinkRow(
+                near=shown[0],
+                far=shown[1] if len(shown) > 1 else None,
+                # The cables are listed from a to b; follow them from the near side.
+                through=[
+                    devices[i] for i in (link.through if ends[0] == link.a else link.through[::-1])
+                ],
+                causes=_sorted_devices(link.devices & out_of_service, devices),
+            )
+        )
+    links_down.sort(key=lambda row: (row.near.device.name or "", row.near._name))
+
+    open_paths = [
+        OpenPathRow(interfaces[path.port.id], [devices[i] for i in path.through])
+        for path in network.open_paths
+        if not path.devices - devices.keys() and path.port.id in interfaces
+    ]
+    open_paths.sort(key=lambda row: (row.interface.device.name or "", row.interface._name))
+
+    def counts(rows: Mapping[int, DeviceLinks]) -> list[LinkCountRow]:
+        """Build the rows of one table, fewest links left first."""
+        found = [LinkCountRow(device, rows[device.pk]) for device in _sorted_devices(rows, devices)]
+        return sorted(found, key=lambda row: row.links.after)
+
+    return NetworkReport(
+        links_down=links_down,
+        isolated=counts(network.isolated),
+        reduced=counts(network.reduced),
+        open_paths=open_paths,
+        hidden_links=len(network.links_down) - len(links_down),
+        hidden_open_paths=len(network.open_paths) - len(open_paths),
+        hidden_devices=len(affected - devices.keys()),
     )

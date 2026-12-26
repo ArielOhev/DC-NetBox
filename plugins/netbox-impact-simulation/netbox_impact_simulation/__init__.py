@@ -13,7 +13,7 @@ class ImpactSimulationConfig(PluginConfig):
 
     name = "netbox_impact_simulation"
     verbose_name = "Impact Simulation"
-    description = "Simulate Impact tab: what fails when a UPS, busway or rack PDU fails"
+    description = "Simulate Impact tab: what fails with a power, network or server device"
     version = __version__
     base_url = "impact-simulation"
     min_version = "4.7.0"

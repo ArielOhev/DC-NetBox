@@ -1,0 +1,21 @@
+{% load helpers %}
+{% if rows %}
+  <div class="card">
+    <h2 class="card-header">{{ title }} <span class="badge text-bg-{{ color }} ms-2">{{ rows|length }}</span></h2>
+    <div class="table-responsive"><table class="table table-hover card-table">
+      <thead><tr><th>Device</th><th>Rack</th><th>Role</th><th>Type</th><th class="text-end">Links before</th><th class="text-end">Links left</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>{{ row.device|linkify }}</td>
+            <td>{{ row.device.rack|linkify|placeholder }}</td>
+            <td>{{ row.device.role }}</td>
+            <td>{{ row.device.device_type }}</td>
+            <td class="text-end">{{ row.links.before }}</td>
+            <td class="text-end fw-bold">{{ row.links.after }}{% if row.links.after == 1 %} <span class="badge text-bg-orange">Last link</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+{% endif %}

@@ -10,10 +10,14 @@ from dcim.models import (
     Cable,
     Device,
     DeviceBay,
+    FrontPort,
+    Interface,
+    PortMapping,
     PowerFeed,
     PowerOutlet,
     PowerPanel,
     PowerPort,
+    RearPort,
     Site,
 )
 from django.conf import settings
@@ -25,15 +29,18 @@ from users.models import ObjectPermission
 from utilities.testing import TestCase, create_test_device
 
 from netbox_impact_simulation.impact.engine import simulate
-from netbox_impact_simulation.report import build_power_report
+from netbox_impact_simulation.report import build_network_report, build_power_report
 from netbox_impact_simulation.topology import load_topology
 
 PERMISSIONS = (
     "dcim.view_cable",
     "dcim.view_device",
+    "dcim.view_frontport",
+    "dcim.view_interface",
     "dcim.view_powerfeed",
     "dcim.view_poweroutlet",
     "dcim.view_powerport",
+    "dcim.view_rearport",
 )
 
 
@@ -106,8 +113,8 @@ class SimulateImpactViewTest(TestCase):
         self.assertEqual([row.device for row in power.children_down], [self.blade])
 
     def test_invalid_additional_failure(self) -> None:
-        """A device without outlets is refused, with a message and no result."""
-        self.add_permissions(*PERMISSIONS)
+        """A device that the user may not view is refused, with a message and no result."""
+        self.allow_only_devices({"name__startswith": "PDU"})
         response = self.client.get(self.url(self.pdus["A"]), {"also_failed": [self.server.pk]})
         self.assertHttpStatus(response, 200)
         self.assertNotIn("power", response.context)
@@ -174,13 +181,13 @@ class SimulateImpactViewTest(TestCase):
         with self.assertRaisesMessage(CommandError, "More than one device"):
             call_command("simulate_impact", "PDU-A")
 
-    def test_tab_only_on_power_path_devices(self) -> None:
-        """The tab is offered on a PDU, and does not exist on a server."""
+    def test_tab_only_where_something_can_fail(self) -> None:
+        """The tab is offered on a PDU, and does not exist on a device without ports."""
         self.add_permissions(*PERMISSIONS)
         self.assertContains(self.client.get(self.pdus["A"].get_absolute_url()), "Simulate Impact")
-        page = self.client.get(self.server.get_absolute_url())
+        page = self.client.get(self.blade.get_absolute_url())
         self.assertNotContains(page, "Simulate Impact")
-        self.assertHttpStatus(self.client.get(self.url(self.server)), 404)
+        self.assertHttpStatus(self.client.get(self.url(self.blade)), 404)
 
     def test_read_only(self) -> None:
         """The tab has no POST."""
@@ -209,4 +216,132 @@ class SimulateImpactViewTest(TestCase):
         few = count()
         for number in range(10):
             self.add_equipment(f"extra-{number}", "AB")
+        self.assertEqual(count(), few)
+
+
+class SimulateImpactNetworkTest(TestCase):
+    """Three switches: 1 and 2 through two panels, 2 and 3 with a direct cable."""
+
+    @classmethod
+    def setUpTestData(cls) -> None:
+        """Build and cable the devices."""
+        cls.switches = [create_test_device(f"switch-{number}") for number in (1, 2, 3)]
+        cls.panels = [create_test_device(f"panel-{number}") for number in (1, 2)]
+        fronts, rears = [], []
+        for panel in cls.panels:
+            rear = RearPort.objects.create(device=panel, name="Rear", type="mpo", positions=2)
+            front = FrontPort.objects.create(device=panel, name="Front", type="lc")
+            PortMapping.objects.create(
+                device=panel,
+                front_port=front,
+                front_port_position=1,
+                rear_port=rear,
+                rear_port_position=1,
+            )
+            fronts.append(front)
+            rears.append(rear)
+        cls.cable(cls.port(0, "Uplink"), fronts[0])
+        cls.cable(rears[0], rears[1])
+        cls.cable(fronts[1], cls.port(1, "Uplink"))
+        cls.direct = cls.cable(cls.port(1, "Direct"), cls.port(2, "Direct"))
+
+    @staticmethod
+    def cable(a: object, b: object) -> Cable:
+        """Connect two ports."""
+        cable = Cable(a_terminations=[a], b_terminations=[b])
+        cable.save()
+        return cable
+
+    @classmethod
+    def port(cls, switch: int, name: str, **fields: object) -> Interface:
+        """Create an interface on one of the switches."""
+        return Interface.objects.create(
+            device=cls.switches[switch], name=name, type="10gbase-x-sfpp", **fields
+        )
+
+    def simulate(self, device: Device) -> object:
+        """Open the tab and return its response."""
+        response = self.client.get(reverse("dcim:device_simulate_impact", args=[device.pk]))
+        self.assertHttpStatus(response, 200)
+        return response
+
+    def rows(self, device: Device) -> list[tuple[str, str]]:
+        """Return the names of both ends of every fallen link."""
+        network = self.simulate(device).context["network"]
+        return [(row.near.device.name, row.far.device.name) for row in network.links_down]
+
+    def test_panel(self) -> None:
+        """The link through the panel is found once, with its real ends."""
+        self.add_permissions(*PERMISSIONS)
+        response = self.simulate(self.panels[0])
+        network = response.context["network"]
+        [row] = network.links_down
+        self.assertEqual((row.near.device, row.far.device), (self.switches[0], self.switches[1]))
+        self.assertEqual(row.through, self.panels)
+        self.assertEqual(row.causes, [self.panels[0]])
+        self.assertEqual([r.device for r in network.isolated], [self.switches[0]])
+        self.assertEqual([r.device for r in network.last_link], [self.switches[1]])
+        self.assertContains(response, "does not affect the power")
+        self.assertNotContains(response, "Affected power path")
+
+    def test_failed_side_comes_first(self) -> None:
+        """Links are listed from the failed switch, with the panels in that order."""
+        self.add_permissions(*PERMISSIONS)
+        self.assertEqual(
+            self.rows(self.switches[1]), [("switch-2", "switch-3"), ("switch-2", "switch-1")]
+        )
+        network = self.simulate(self.switches[1]).context["network"]
+        self.assertEqual(network.links_down[1].through, self.panels[::-1])
+
+    def test_planned_cable_and_disabled_port(self) -> None:
+        """Neither of them carries a link."""
+        self.add_permissions(*PERMISSIONS)
+        self.direct.status = "planned"
+        self.direct.save()
+        Interface.objects.filter(device=self.switches[0]).update(enabled=False)
+        response = self.simulate(self.switches[1])
+        self.assertTrue(response.context["network"].is_empty)
+        self.assertContains(response, "No link goes down")
+
+    def test_incomplete_cabling(self) -> None:
+        """A port that is cabled only up to a panel is listed, but not as a link."""
+        self.add_permissions(*PERMISSIONS)
+        front = FrontPort.objects.create(device=self.panels[0], name="Front 2", type="lc")
+        self.cable(self.port(2, "Lonely"), front)
+        network = self.simulate(self.panels[0]).context["network"]
+        self.assertEqual([row.interface.name for row in network.open_paths], ["Lonely"])
+        self.assertEqual(len(network.links_down), 1)
+
+    def test_hidden(self) -> None:
+        """A link with a hidden device or port is counted, and nothing on it is named."""
+        self.add_permissions(*(p for p in PERMISSIONS if p != "dcim.view_device"))
+        permission = ObjectPermission.objects.create(
+            name="some devices", actions=["view"], constraints={"name__in": ["switch-2"]}
+        )
+        permission.object_types.add(ObjectType.objects.get_for_model(Device))
+        permission.users.add(self.user)
+        response = self.simulate(self.switches[1])
+        network = response.context["network"]
+        self.assertEqual((network.links_down, network.hidden_links), ([], 2))
+        self.assertEqual(network.hidden_devices, 2)
+        self.assertFalse(network.is_empty)
+        for name in ("switch-1", "switch-3", "panel-1", "panel-2"):
+            self.assertNotContains(response, f">{name}<")
+
+    def test_queries_do_not_grow(self) -> None:
+        """Ten times more links take the same number of queries, page included."""
+        self.add_permissions(*PERMISSIONS)
+
+        def count() -> int:
+            """Load, simulate and render every row."""
+            with CaptureQueriesContext(connection) as queries:
+                impact = simulate(load_topology(), [self.switches[1].pk])
+                report = build_network_report(impact, Device.objects.all(), Interface.objects.all())
+                for row in report.links_down:
+                    str((row.near, row.far, row.near.device, row.far.device, row.through))
+            return len(queries)
+
+        few = count()
+        for number in range(10):
+            self.cable(self.port(1, f"More {number}"), self.port(2, f"More {number}"))
         self.assertEqual(count(), few)
