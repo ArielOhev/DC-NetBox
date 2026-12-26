@@ -293,7 +293,7 @@ Not a difference:
 - **Planned and decommissioning cables** are not expected on the switch. A planned cable that is already in place is a difference.
 - **Servers over LLDP** may send only a MAC address as their port. Then only the device is compared.
 - **Not reported:** VLANs, IPv6, counters, and a link that is down by itself.
-- **Exit code:** `0` no difference, `1` differences, `2` not compared, for example when the switch or NetBox cannot be reached an answer is not understood, or the address is outside `LAB_RANGE`.
+- **Exit code:** `0` no difference, `1` differences, `2` not compared, for example when the switch or NetBox cannot be reached, an answer is not understood, or the address is outside `LAB_RANGE`.
 
 The comparison (`discovery/switch_drift.py`) is separate from the SSH and NetBox access, so `./scripts/verify.sh` tests it with saved output. The live comparison is not part of `verify.sh`, because EVE-NG is usually off.
 
