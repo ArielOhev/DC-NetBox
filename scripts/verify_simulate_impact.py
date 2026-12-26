@@ -29,7 +29,9 @@ from pathlib import Path
 CONTAINER = os.environ.get("NETBOX_CONTAINER", "netbox-docker-netbox-1")
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CABLES_FILE = REPO_ROOT / "data" / "Inventory" / "data_cables.csv"
-PANEL_TYPES = REPO_ROOT / "data" / "device-types" / "device-types" / "fibernet"
+DEVICE_TYPES = REPO_ROOT / "data" / "device-types" / "device-types"
+# The fiber panels (ODF and HDF) and the copper patch panel.
+PANEL_TYPES = ("fibernet/*.yml", "rit/rit-modular-keystone-*.yml")
 MANAGE = ["/opt/netbox/venv/bin/python", "/opt/netbox/netbox/manage.py"]
 
 # The simulation has to be ready within this time, page rendering not included.
@@ -65,7 +67,9 @@ SCENARIOS: list[tuple[list[str], dict[str, int], dict[str, tuple[float, float]]]
 ]
 
 # Devices whose failure is checked against the cable file: an access switch, both
-# core switches, a central HDF, a rack ODF, two switches at once, and a server.
+# core switches, a central HDF, a rack ODF, two switches at once, a server without
+# a link, a switch that is the only link of a server, a server with two links, and
+# the copper panel between them.
 NETWORK_SCENARIOS = [
     ["dc1-p1-a3-acc-sw01"],
     ["dc1-p1-a4-core-sw01"],
@@ -74,6 +78,9 @@ NETWORK_SCENARIOS = [
     ["dc1-p1-a4-odf01"],
     ["dc1-p1-a3-acc-sw01", "dc1-p2-a7-acc-sw01"],
     ["dc1-p1-a2-dell-srv01"],
+    ["dc1-p2-a8-acc-sw01"],
+    ["dc1-p2-a7-dell-srv02"],
+    ["dc1-p2-a8-pp03-from-a7"],
 ]
 
 # A port in the cable file: device, port type and port name.
@@ -136,13 +143,14 @@ def read_panel_ports() -> tuple[dict[str, tuple[str, int]], dict[str, int]]:
     """
     fronts: dict[str, tuple[str, int]] = {}
     positions: dict[str, int] = {}
-    for path in sorted(PANEL_TYPES.glob("*.yml")):
+    paths = [path for pattern in PANEL_TYPES for path in DEVICE_TYPES.glob(pattern)]
+    for path in sorted(paths):
         front_text, rear_text = path.read_text(encoding="utf-8").split("\nrear-ports:")
-        for entry in front_text.split("\n- name: ")[1:]:
-            rear = re.search(r"rear_port: (\S+)\s+rear_port_position: (\d+)", entry)
-            fronts[entry.split()[0]] = (rear[1], int(rear[2]))
-        for entry in rear_text.split("\n- name: ")[1:]:
-            positions[entry.split()[0]] = int(re.search(r"positions: (\d+)", entry)[1])
+        for entry in re.split(r"\n\s*- name: ", front_text)[1:]:
+            rear = re.search(r"rear_port: (.+)\n\s+rear_port_position: (\d+)", entry)
+            fronts[entry.splitlines()[0]] = (rear[1], int(rear[2]))
+        for entry in re.split(r"\n\s*- name: ", rear_text)[1:]:
+            positions[entry.splitlines()[0]] = int(re.search(r"positions: (\d+)", entry)[1])
     return fronts, positions
 
 
