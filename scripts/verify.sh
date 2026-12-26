@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check that the lab works: first the automated tests, then the live NetBox,
-# then the MCP server.
+# then the rack editor and the MCP server.
 # Read-only. Exits with 1 if anything differs from the expected result.
 #
 # Usage (from anywhere, no venv needed):
@@ -17,6 +17,10 @@ python3 -m unittest discover -s plugins/netbox-impact-simulation/tests || failed
 echo ""
 echo "== Simulate Impact: live NetBox against the expected results"
 python3 scripts/verify_simulate_impact.py || failed=1
+
+echo ""
+echo "== Rack editor: plugin, example design and projected power"
+python3 scripts/verify_rack_design.py || failed=1
 
 echo ""
 echo "== MCP server: answers against a direct read of NetBox"

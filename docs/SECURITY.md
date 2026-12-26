@@ -37,6 +37,12 @@
 - The tab requires view permission on devices, cables, power ports, power outlets, power feeds, interfaces, front ports and rear ports. The diagram names a power panel only for a user who may view it.
 - The calculation always uses all power connections, because a hidden feed would give a wrong "down". Devices that the user may not view are never named; the page only says how many there are. A link with a hidden device or interface on it is left out as a whole, and counted. Their load is part of the totals.
 
+## Rack editor
+
+- Planning and applying are separate permissions. A planner needs view permission on the racks and devices, and add, change and delete on the designs and placements of the plugin. Apply also needs the NetBox permissions to add, change or delete devices, depending on the plan, so give those only to people who may change the live data.
+- A planner can approve their own design: the status is an ordinary field. The device permissions are the real gate, not the approval.
+- When two designs claim the same unit, name or device, the message names the other design, also to a user who may not view it.
+
 ## PDU outlet control
 
 - The scripts change the state of a real outlet, so give the permission to run them only to people who may cut power. They are the only part of the lab that writes to a device over SNMP.

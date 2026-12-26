@@ -8,6 +8,7 @@ PLUGINS = [
     "netbox_topology_views",
     "netbox_diode_plugin",
     "netbox_floorplan",
+    "netbox_rack_design",
     # Our own plugin, see plugins/netbox-impact-simulation/.
     "netbox_impact_simulation",
 ]
@@ -31,6 +32,18 @@ PLUGINS_CONFIG = {
             "starline-track-busway-400a": None,
         },
         "warning_percent": 80,
+    },
+    "netbox_rack_design": {
+        # A rack without a NetBox Power Feed of its own has no capacity in NetBox.
+        # 22 kW is what one AP8886 can carry, and in a 2N rack one PDU has to
+        # carry everything. The default of the plugin is 1000 W.
+        "power_capacity_default_w": 22000,
+        # allocated_draw, or maximum_draw when it is empty, like our other tools.
+        "power_draw_basis": "allocated",
+        "power_warn_pct": 80,
+        # They pass the power on and draw nothing themselves. Most of our rack PDUs
+        # have the role "power"; the default of the plugin covers only "pdu".
+        "power_exclude_roles": ["pdu", "power", "ups", "busway"],
     },
     "netbox_diode_plugin": {
         # Where the Diode server (its own Compose stack, see docker/diode.sh)

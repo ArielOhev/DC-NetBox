@@ -3,7 +3,7 @@
 #
 # Usage (from the repo root):
 #   ./docker/netbox.sh install     # first time: download netbox-docker and create random passwords
-#   ./docker/netbox.sh build       # build our NetBox image with its plugins (Topology View, Diode, Floorplan, Impact Simulation)
+#   ./docker/netbox.sh build       # build our NetBox image with its plugins (Topology View, Diode, Floorplan, Rack Design, Impact Simulation)
 #   ./docker/netbox.sh up          # start NetBox and wait until it is healthy
 #   ./docker/netbox.sh superuser   # create the NetBox admin user (asks for name/password)
 #   ./docker/netbox.sh status      # show the containers
@@ -111,7 +111,7 @@ build() {
   need_install
   sync_plugin_files
   cp "${SCRIPT_DIR}/docker-compose.override.yml" "${NBD_DIR}/docker-compose.override.yml"
-  echo ">> Building the NetBox image with our plugins (Topology View, Diode, Floorplan, Impact Simulation) - takes a few minutes"
+  echo ">> Building the NetBox image with our plugins (Topology View, Diode, Floorplan, Rack Design, Impact Simulation) - takes a few minutes"
   compose build --no-cache netbox
   echo ">> Done. Next: ./docker/netbox.sh up"
 }
@@ -148,6 +148,18 @@ backup() {
     | xargs -r rm -v --
 }
 
+load_dump() {
+  # Prints a dump as one transaction that first empties the database, so tables that
+  # the dump does not know (from a newer plugin) cannot block it. COMMIT is printed
+  # only after the whole file was read: if anything breaks before, nothing changes.
+  echo "SET client_min_messages = warning;"
+  echo "BEGIN;"
+  echo "DROP SCHEMA public CASCADE;"
+  echo "CREATE SCHEMA public;"
+  gunzip -c "$1" || return 1
+  echo "COMMIT;"
+}
+
 restore() {
   need_install
   local file="${1:-}"
@@ -166,6 +178,12 @@ restore() {
     exit 1
   fi
 
+  # A dump that was cut off has no closing line. Checked before anything is stopped.
+  if ! gunzip -c "${file}" | tail -n 10 | grep -q "PostgreSQL database dump complete"; then
+    echo "This is not a complete NetBox backup: ${file}" >&2
+    exit 1
+  fi
+
   echo "!! This replaces everything currently in NetBox with the contents of:"
   echo "   ${file}"
   read -r -p "Type 'yes' to continue: " confirm
@@ -177,9 +195,17 @@ restore() {
   echo ">> Stopping netbox and netbox-worker so nothing writes during the restore"
   compose stop netbox netbox-worker
   echo ">> Restoring the database from ${file}"
-  gunzip -c "${file}" | compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+  local restored=yes
+  load_dump "${file}" \
+    | compose exec -T postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -o /dev/null' \
+    || restored=no
+  if [[ "${restored}" == no ]]; then
+    echo "Restore FAILED, see the error above. The database was not changed." >&2
+  fi
+  # Starting NetBox also runs the migrations that a backup from an older image lacks.
   echo ">> Restarting NetBox"
-  compose up -d --wait --wait-timeout 300 netbox netbox-worker
+  compose up -d --wait --wait-timeout 600 netbox netbox-worker
+  [[ "${restored}" == yes ]] || exit 1
   echo ">> Restore complete."
 }
 
