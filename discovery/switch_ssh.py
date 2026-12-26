@@ -8,23 +8,22 @@ from __future__ import annotations
 
 import ipaddress
 
+from network_scan import bounds
 from switch_drift import COMMANDS, DriftError
+
+
+def in_lab(host: str, lab_range: str) -> bool:
+    """Say whether an address is inside the lab range."""
+    start, end = bounds(lab_range, "LAB_RANGE")
+    try:
+        return start <= ipaddress.IPv4Address(host) <= end
+    except ValueError as exc:
+        raise DriftError(f"{host!r} is not an IPv4 address.") from exc
 
 
 def require_lab_address(host: str, lab_range: str) -> None:
     """Refuse any address outside the lab range, because the login would be sent to it."""
-    first, _, last = (part.strip() for part in lab_range.partition("-"))
-    if last and "." not in last:  # the short form 192.168.1.80-99
-        last = f"{first.rpartition('.')[0]}.{last}"
-    try:
-        start, end = ipaddress.IPv4Address(first), ipaddress.IPv4Address(last or first)
-    except ValueError as exc:
-        raise DriftError(f"LAB_RANGE is not an address range: {lab_range!r}") from exc
-    try:
-        inside = start <= ipaddress.IPv4Address(host) <= end
-    except ValueError as exc:
-        raise DriftError(f"{host!r} is not an IPv4 address.") from exc
-    if not inside:
+    if not in_lab(host, lab_range):
         raise DriftError(f"{host} is outside the lab range {lab_range}. No login was sent to it.")
 
 

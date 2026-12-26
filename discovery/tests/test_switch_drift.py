@@ -533,7 +533,8 @@ class SwitchEnvTest(unittest.TestCase):
                 )
                 self.assertEqual(
                     result.stdout,
-                    f"SWITCH_USERNAME=user\nSWITCH_PASSWORD={password}\nLAB_RANGE=192.0.2.1-20\n",
+                    f"SWITCH_USERNAME=user\nSWITCH_PASSWORD={password}\n"
+                    "LAB_RANGE=192.0.2.1-20\nSCAN_RANGE=192.0.2.1-20\n",
                 )
 
 
