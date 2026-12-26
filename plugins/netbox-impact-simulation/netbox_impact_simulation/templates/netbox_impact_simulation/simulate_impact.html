@@ -2,30 +2,14 @@
 {% load form_helpers %}
 
 {% block content %}
-  <div class="card">
-    <h2 class="card-header">Simulated failure</h2>
-    <div class="card-body">
-      <form method="get" class="row g-3 align-items-end">
-        <div class="col-12 col-lg-4">
-          <div class="text-secondary mb-1">Failed device</div>
-          <div class="fs-2 fw-bold"><i class="mdi mdi-flash-off text-red" aria-hidden="true"></i> {{ object }}</div>
-        </div>
-        <div class="col-12 col-lg-5">
-          <label class="form-label" for="{{ form.also_failed.id_for_label }}">{{ form.also_failed.label }}</label>
-          {{ form.also_failed }}
-          {% for error in form.also_failed.errors %}<div class="text-danger">{{ error }}</div>{% endfor %}
-        </div>
-        <div class="col-12 col-lg-3">
-          <button type="submit" class="btn btn-primary">Simulate</button>
-          <a href="{{ request.path }}" class="btn btn-outline-secondary">Reset</a>
-        </div>
-      </form>
-      <div class="text-secondary mt-3">Simulation only. Nothing is changed in NetBox or on any device.</div>
-    </div>
+  {% include 'netbox_impact_simulation/inc/style.html' %}
+  <div class="imp">
+    {% include 'netbox_impact_simulation/inc/summary.html' %}
+    {% if power %}
+      {% include 'netbox_impact_simulation/inc/alerts.html' %}
+      {% if diagram %}{% include 'netbox_impact_simulation/inc/diagram.html' %}{% endif %}
+      {% include 'netbox_impact_simulation/inc/details.html' %}
+    {% endif %}
+    <div class="text-secondary">Simulation only. Nothing is changed in NetBox or on any device.</div>
   </div>
-
-  {% if power %}
-    {% include 'netbox_impact_simulation/inc/power.html' %}
-    {% include 'netbox_impact_simulation/inc/network.html' %}
-  {% endif %}
 {% endblock content %}

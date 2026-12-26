@@ -1,32 +1,20 @@
 {% load helpers %}
-{% if rows or children %}
-  <div class="card">
-    <h2 class="card-header">{{ title }} <span class="badge text-bg-{{ color }} ms-2">{{ rows|length }}</span></h2>
-    <div class="table-responsive"><table class="table table-hover card-table">
-      <thead><tr><th>Device</th><th>Rack</th><th>Role</th><th>Type</th>{% if show_feeds %}<th>Still fed by</th>{% endif %}</tr></thead>
-      <tbody>
-        {% for row in rows %}
-          <tr>
-            <td>{{ row.device|linkify }}</td>
-            <td>{{ row.device.rack|linkify|placeholder }}</td>
-            <td>{{ row.device.role }}</td>
-            <td>{{ row.device.device_type }}</td>
-            {% if show_feeds %}<td>{% for feed in row.still_fed_by %}{{ feed|linkify }}{% if not forloop.last %}, {% endif %}{% empty %}{{ ''|placeholder }}{% endfor %}</td>{% endif %}
-          </tr>
-        {% endfor %}
-        {% if children %}
-          <tr class="table-active"><td colspan="{% if show_feeds %}5{% else %}4{% endif %}">Through their chassis <span class="badge text-bg-{{ color }} ms-2">{{ children|length }}</span></td></tr>
-          {% for row in children %}
-            <tr>
-              <td>{{ row.device|linkify }}</td>
-              <td>{{ row.device.rack|linkify|placeholder }}</td>
-              <td>{{ row.device.role }}</td>
-              <td>{{ row.device.device_type }}</td>
-              {% if show_feeds %}<td>{{ row.parent|linkify|placeholder }}</td>{% endif %}
-            </tr>
-          {% endfor %}
-        {% endif %}
-      </tbody>
-    </table></div>
-  </div>
-{% endif %}
+<div class="table-responsive"><table class="table table-hover card-table">
+  <thead><tr><th class="w-50">Device</th><th>Rack</th>{% if show_feeds %}<th>Still fed by</th>{% endif %}</tr></thead>
+  <tbody>
+    {% for row in rows %}
+      <tr>
+        <td>{{ row.device|linkify }}</td>
+        <td>{{ row.rack|linkify|placeholder }}</td>
+        {% if show_feeds %}<td>{% for feed in row.still_fed_by %}{{ feed|linkify }}{% if not forloop.last %}, {% endif %}{% empty %}{{ ''|placeholder }}{% endfor %}</td>{% endif %}
+      </tr>
+    {% endfor %}
+    {% for row in children %}
+      <tr>
+        <td>{{ row.device|linkify }} <span class="text-secondary">blade</span></td>
+        <td>{{ row.rack|linkify|placeholder }}</td>
+        {% if show_feeds %}<td>{{ row.parent|linkify|placeholder }}</td>{% endif %}
+      </tr>
+    {% endfor %}
+  </tbody>
+</table></div>

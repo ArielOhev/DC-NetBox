@@ -1,0 +1,1 @@
+{% load helpers %}<div class="imp-node {{ node.state }}"><b>{% if node.device %}{{ node.device|linkify }}{% else %}{{ node.label }}{% endif %}</b><small class="text-secondary">{{ node.text }}</small></div>

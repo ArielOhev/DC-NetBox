@@ -27,7 +27,7 @@
 ## Simulate Impact plugin
 
 - Read-only: no models, no migrations, no POST, and no connection to any device.
-- The tab requires view permission on devices, cables, power ports, power outlets, power feeds, interfaces, front ports and rear ports.
+- The tab requires view permission on devices, cables, power ports, power outlets, power feeds, interfaces, front ports and rear ports. The diagram names a power panel only for a user who may view it.
 - The calculation always uses all power connections, because a hidden feed would give a wrong "down". Devices that the user may not view are never named; the page only says how many there are. A link with a hidden device or interface on it is left out as a whole, and counted. Their load is part of the totals.
 
 ## PDU outlet control

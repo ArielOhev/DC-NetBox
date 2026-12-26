@@ -1,6 +1,6 @@
 """The Simulate Impact tab on the Device page."""
 
-from dcim.models import Device, Interface
+from dcim.models import Device, Interface, PowerFeed, PowerPanel
 from django.http import Http404, HttpRequest
 from netbox.views import generic
 from utilities.views import ViewTab, register_model_view
@@ -8,6 +8,7 @@ from utilities.views import ViewTab, register_model_view
 from .forms import SimulationForm
 from .impact.engine import simulate
 from .report import build_network_report, build_power_report
+from .screen import build_diagram_view
 from .topology import load_topology
 
 
@@ -60,6 +61,10 @@ class DeviceSimulateImpactView(generic.ObjectView):
             impact = simulate(topology, failed)
             viewable = Device.objects.restrict(request.user, "view")
             context["power"] = build_power_report(impact, topology.power, viewable)
+            feeds = PowerFeed.objects.restrict(request.user, "view").filter(
+                power_panel__in=PowerPanel.objects.restrict(request.user, "view")
+            )
+            context["diagram"] = build_diagram_view(impact, topology.power, viewable, feeds)
             context["network"] = build_network_report(
                 impact, viewable, Interface.objects.restrict(request.user, "view")
             )

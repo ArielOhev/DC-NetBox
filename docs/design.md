@@ -119,14 +119,19 @@ The cables are listed in `data/Inventory/data_cables.csv` and rack `Z01` in `dat
 
 Our own small NetBox plugin. It adds a **Simulate Impact** tab to the page of every device that has power outlets, interfaces, panel ports or device bays (UPS, busway, rack PDU, switch, server, chassis, HDF, ODF), and shows what happens if that device fails. More failed devices can be added to the same simulation, e.g. `UPS-A` and `B05-right-PDU`.
 
-| Shown | Meaning |
+The page answers in this order:
+
+1. **Summary:** how many devices go down, how many keep running without backup, and whether the surviving side can carry the load. A UPS or PDU above 80% of its capacity is shown in red. When something cannot be shown or judged, the summary says that the result is incomplete.
+2. **Diagram:** the power chain of both sides, with the affected racks between them, or the devices when a single rack is affected. Click a box to see its devices. The state is always written in words, not only shown in color.
+3. **Details:** tables that open on a click.
+
+| Details | Meaning |
 | :--- | :--- |
 | Down | Equipment that lost every power feed |
-| Lost redundancy | Equipment that lost a feed and still runs, with the PDU that still feeds it |
+| Running without backup | Equipment that lost a feed and still runs, with the PDU that still feeds it |
+| UPS, busway and PDUs | The ones that lost their power, and a transfer switch that lost one of its inputs |
 | Load on the surviving side | kW before and after for each UPS and rack PDU that takes over load, with a warning above 80% |
-| Affected power path | The failed devices, the busway and PDUs that lost power with them, and a transfer switch that lost one of its inputs |
-| Links down | Every data link that fell, from interface to interface, with the panels between them |
-| No link left / Fewer links | Devices that still run but lost all or some of their links; a device on its last link is marked |
+| Network links down | Every data link that fell, from interface to interface, with the panels between them. Also the devices that still run but lost all or some of their links; a device on its last link is marked |
 | Incomplete cabling | Ports that are cabled through a failed device, but whose cables do not reach another interface in NetBox. They are not counted as links |
 
 - **Read-only.** No models, no migrations, no writes. See [SECURITY.md](SECURITY.md) for permissions.
@@ -138,6 +143,8 @@ Our own small NetBox plugin. It adds a **Simulate Impact** tab to the page of ev
 - **Links** come from the paths that NetBox traces from each interface, so a panel is followed from its front port to its rear port. A link needs connected cables, enabled ports, and devices that are in operation all the way.
 - **Direct links only.** The page does not say whether a device can still reach the core through its neighbours.
 - **Layers:** the calculation (`impact/`) does not import Django or NetBox. `engine.py` takes the failed devices and runs one module per layer. `network.py` starts from the `out_of_service` result of `power.py`, so a switch that loses power also takes its links down.
+- **The diagram follows the cables too.** A rack that is not fed from the busway is marked "Direct feed". The diagram is drawn only when the power is affected and the site has at most two supply sides, each a simple chain. Otherwise the page shows the summary and the details without it.
+- **No cascade.** When a surviving PDU is overloaded, the page warns what its breaker would take down, but does not simulate it.
 - **Speed:** the number of database queries is fixed, however many devices there are.
 
 `./scripts/verify.sh` runs the tests of the calculation and compares the live NetBox with the results expected from this design. The expected links are worked out from the cable file, separately from the plugin. The tests of the page need a NetBox with permission to create a test database: `manage.py test netbox_impact_simulation`.

@@ -1,0 +1,63 @@
+{% load helpers %}
+<div class="card imp-sum {% if power.down or power.children_down or power.warnings or network.isolated %}bad{% elif power.is_equipment_affected or power.is_incomplete or power.is_path_affected or not network.is_empty %}risk{% endif %}">
+  <div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+      <div>
+        {% if power %}
+          {% if power.is_equipment_affected %}
+            <div class="imp-head">{% if power.down_text %}<span class="imp-bad">{{ power.down_text }}</span>{% else %}<span>No device goes down</span>{% endif %}{% if power.risk_text %}, <span class="imp-warn">{{ power.risk_text }}</span>{% endif %}</div>
+          {% elif network.links_down or network.isolated %}
+            <div class="imp-head imp-bad">{% if network.links_down %}{{ network.links_down|length }} network link{{ network.links_down|length|pluralize:" goes,s go" }} down{% if network.isolated %}, {% endif %}{% endif %}{% if network.isolated %}{{ network.isolated|length }} device{{ network.isolated|length|pluralize:" is,s are" }} left without a link{% endif %}</div>
+          {% elif power.is_incomplete or network.is_incomplete %}
+            <div class="imp-head imp-warn">The result is incomplete</div>
+          {% elif power.is_empty and network.is_empty %}
+            <div class="imp-head">No other device is affected</div>
+          {% else %}
+            <div class="imp-head">No equipment goes down</div>
+          {% endif %}
+          {% if power.is_incomplete or network.is_incomplete %}
+            <div class="imp-warn"><i class="mdi mdi-alert" aria-hidden="true"></i> More may be affected than what is shown here. The notes below say why.</div>
+          {% endif %}
+          {% if power.path_lost_redundancy %}
+            <div class="imp-warn">Running on fewer power inputs: {% for device in power.path_lost_redundancy %}{{ device|linkify }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+          {% endif %}
+          {% if power.path_unpowered and not diagram %}
+            <div class="text-secondary">{{ power.path_unpowered|length }} UPS, busway or PDU device{{ power.path_unpowered|length|pluralize }} without power</div>
+          {% endif %}
+
+          {% if power.warnings %}
+            {% for row in power.warnings %}
+              <div><strong class="imp-bad"><i class="mdi mdi-alert" aria-hidden="true"></i> {{ row.device }} is {% if row.is_overloaded %}overloaded{% else %}above the safe load{% endif %} at {{ row.after_percent|floatformat:0 }}%.</strong>{% if row.device in power.sole_supply_overloaded %} If its breaker trips, everything that it still feeds goes down.{% endif %}</div>
+            {% endfor %}
+          {% elif power.worst_load %}
+            {% with row=power.worst_load %}
+              <div class="text-secondary"><i class="mdi mdi-check text-green" aria-hidden="true"></i> {{ row.device }} can carry the load: {{ row.before_kw|floatformat:"-2" }} to {{ row.after_kw|floatformat:"-2" }} kW, {{ row.after_percent|floatformat:0 }}% of its capacity</div>
+            {% endwith %}
+          {% endif %}
+          {% if power.is_equipment_affected and network.links_down %}
+            <div class="text-secondary">{{ network.links_down|length }} network link{{ network.links_down|length|pluralize:" goes,s go" }} down{% if network.isolated %}, {{ network.isolated|length }} device{{ network.isolated|length|pluralize:" is,s are" }} left without a link{% endif %}</div>
+          {% elif not power.is_equipment_affected and network.reduced %}
+            <div class="text-secondary">{{ network.reduced|length }} device{{ network.reduced|length|pluralize:" keeps,s keep" }} fewer links{% if network.last_link %}, {{ network.last_link|length }} of them on one last link{% endif %}</div>
+          {% endif %}
+          {% if power.failed|length > 1 %}<div class="text-secondary">Failed together: {% for device in power.failed %}{{ device|linkify }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+        {% else %}
+          <div class="imp-head">Choose which devices fail</div>
+        {% endif %}
+      </div>
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#imp-form" aria-controls="imp-form" aria-expanded="{% if form.also_failed.value or form.errors %}true{% else %}false{% endif %}"><i class="mdi mdi-plus" aria-hidden="true"></i> Add another failure</button>
+    </div>
+    <div class="collapse{% if form.also_failed.value or form.errors %} show{% endif %}" id="imp-form">
+      <form method="get" class="row g-3 align-items-end mt-1">
+        <div class="col-12 col-lg-8">
+          <label class="form-label" for="{{ form.also_failed.id_for_label }}">{{ form.also_failed.label }}</label>
+          {{ form.also_failed }}
+          {% for error in form.also_failed.errors %}<div class="text-danger">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="col-12 col-lg-4">
+          <button type="submit" class="btn btn-primary">Simulate</button>
+          <a href="{{ request.path }}" class="btn btn-outline-secondary">Reset</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>

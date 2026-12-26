@@ -1,0 +1,69 @@
+{% load helpers %}
+<div class="card" id="imp-diagram">
+  <div class="card-body imp-scroll">
+    <div class="imp-dia">
+      <div class="imp-src">
+        {% for node in diagram.top.sources %}
+          <div>{% include 'netbox_impact_simulation/inc/node.html' %}{% if forloop.last %}<div class="imp-v {{ node.line }}"></div>{% endif %}</div>
+          {% if not forloop.last %}<div class="imp-h {{ node.line }}"></div>{% endif %}
+        {% endfor %}
+      </div>
+      {% include 'netbox_impact_simulation/inc/bar.html' with bar=diagram.top.bar %}
+      <div class="imp-row">
+        {% for box in diagram.boxes %}
+          <div class="imp-cell">
+            <div class="imp-v {{ box.top }}"></div>
+            <button type="button" class="imp-box {{ box.state }}" aria-expanded="false" aria-controls="imp-list-{{ forloop.counter }}">
+              <b>{{ box.label }}</b>
+              {% if box.risk %}<small class="imp-warn fw-bold">{{ box.risk }}</small>{% endif %}
+              {% if box.down %}<span class="imp-pill short">{{ box.down }}</span>{% endif %}
+              {% if box.failed %}<span class="imp-pill">{{ box.failed }}</span>{% endif %}
+              {% if box.note %}<small class="text-secondary">{{ box.note }}</small>{% endif %}
+            </button>
+            <div class="imp-v {{ box.bottom }}"></div>
+          </div>
+        {% endfor %}
+      </div>
+      {% if diagram.bottom %}
+        {% include 'netbox_impact_simulation/inc/bar.html' with bar=diagram.bottom.bar %}
+        <div class="imp-src bottom">
+          {% for node in diagram.bottom.sources %}
+            <div>{% if forloop.last %}<div class="imp-v {{ node.line }}"></div>{% endif %}{% include 'netbox_impact_simulation/inc/node.html' %}</div>
+            {% if not forloop.last %}<div class="imp-h {{ node.line }}"></div>{% endif %}
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+  </div>
+  <div class="card-body border-top">
+    {% for box in diagram.boxes %}
+      <div class="mb-3" id="imp-list-{{ forloop.counter }}" hidden>
+        <strong>{{ box.label }}</strong>
+        <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 mt-1">
+          {% for member in box.members %}
+            <div class="col">{{ member.device|linkify }} <span class="{% if member.state == 'Failed' or member.state == 'Down' %}imp-bad{% elif member.state == 'Without backup' %}imp-warn{% else %}text-secondary{% endif %}">{{ member.state }}</span>{% for blade in member.blades %}<div class="ps-3">{{ blade|linkify }} <span class="text-secondary">blade</span></div>{% endfor %}</div>
+          {% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+    <div class="d-flex flex-wrap gap-3 text-secondary">
+      <span><i class="imp-key" style="background: var(--imp-on)"></i>Powered</span>
+      <span><i class="imp-key" style="background: var(--imp-off)"></i>No power</span>
+      <span><i class="imp-key" style="background: var(--imp-bad)"></i>Failed or down</span>
+      <span><i class="imp-key" style="background: var(--imp-risk)"></i>Running without backup</span>
+      <span class="ms-auto">Click a box to see its devices</span>
+    </div>
+  </div>
+</div>
+<script>
+  document.getElementById('imp-diagram').addEventListener('click', function (event) {
+    const box = event.target.closest('.imp-box');
+    if (!box) return;
+    const open = box.getAttribute('aria-expanded') !== 'true';
+    this.querySelectorAll('.imp-box').forEach(function (other) {
+      const show = open && other === box;
+      other.setAttribute('aria-expanded', show);
+      document.getElementById(other.getAttribute('aria-controls')).hidden = !show;
+    });
+  });
+</script>

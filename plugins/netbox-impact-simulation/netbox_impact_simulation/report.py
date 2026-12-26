@@ -1,15 +1,15 @@
 """Turn the ids of an impact into rows for the page and the command."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from dcim.models import Device, Interface
+from dcim.models import Device, Interface, Rack
 from django.db.models import QuerySet
 from netbox.plugins import get_plugin_config
 
 from .impact.engine import Impact
 from .impact.network import DeviceLinks
-from .impact.power import PowerTopology
+from .impact.power import LoadChange, PowerTopology, is_last_supply
 
 PLUGIN = "netbox_impact_simulation"
 
@@ -40,6 +40,11 @@ class LoadRow:
         return (self.after_percent or 0) > self.warning_percent
 
     @property
+    def is_overloaded(self) -> bool:
+        """True above the capacity itself, where a breaker can trip."""
+        return (self.after_percent or 0) > 100
+
+    @property
     def bar_before(self) -> str:
         """Width of the "before" part of the bar, as a CSS number."""
         return f"{min(self.before_percent or 0, 100):.1f}"
@@ -51,6 +56,20 @@ class LoadRow:
         return f"{max(added, 0):.1f}"
 
 
+def load_row(device: Device, load: LoadChange) -> LoadRow | None:
+    """Return the load of a UPS or PDU, or None for a type that is left out on purpose."""
+    capacity = get_plugin_config(PLUGIN, "capacity_kw").get(device.device_type.slug, 0)
+    if capacity is None:
+        return None
+    return LoadRow(
+        device=device,
+        before_kw=load.before_w / 1000,
+        after_kw=load.after_w / 1000,
+        capacity_kw=capacity or None,
+        warning_percent=get_plugin_config(PLUGIN, "warning_percent"),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class EquipmentRow:
     """One affected device and the power path devices that still feed it."""
@@ -60,14 +79,17 @@ class EquipmentRow:
     parent: Device | None = None
     still_fed_by: list[Device] = field(default_factory=list)
 
+    @property
+    def rack(self) -> Rack | None:
+        """The rack of the device; a blade is in the rack of its chassis."""
+        return self.device.rack or (self.parent.rack if self.parent else None)
+
 
 @dataclass(frozen=True, slots=True)
 class PowerReport:
     """The power section of the page."""
 
     failed: list[Device]
-    # The failed devices that are a UPS, busway or PDU.
-    path_failed: list[Device]
     failed_without_feed: list[Device]
     path_unpowered: list[Device]
     path_lost_redundancy: list[Device]
@@ -76,6 +98,8 @@ class PowerReport:
     lost_redundancy: list[EquipmentRow]
     children_lost_redundancy: list[EquipmentRow]
     loads: list[LoadRow]
+    # UPS and PDUs above their capacity that are the last supply of everything they feed.
+    sole_supply_overloaded: list[Device]
     # Affected devices that the user has no permission to view.
     hidden: int
     # UPS and PDUs whose load rises, but that the user has no permission to view.
@@ -87,6 +111,45 @@ class PowerReport:
     def unchecked_loads(self) -> int:
         """Loads that cannot be compared with a capacity, so "no warning" is not certain."""
         return self.hidden_loads + sum(row.capacity_kw is None for row in self.loads)
+
+    @property
+    def worst_load(self) -> LoadRow | None:
+        """The surviving UPS or PDU that is closest to, or furthest above, its capacity."""
+        known = [row for row in self.loads if row.capacity_kw]
+        return max(known, key=lambda row: row.after_percent, default=None)
+
+    @property
+    def is_incomplete(self) -> bool:
+        """True when something is affected that the page cannot show or does not know."""
+        return bool(self.hidden or self.failed_without_feed)
+
+    @property
+    def is_path_affected(self) -> bool:
+        """True when a UPS, busway or PDU loses its power, or one of its inputs."""
+        return bool(self.path_unpowered or self.path_lost_redundancy)
+
+    @property
+    def down_text(self) -> str:
+        """What goes down, in words; empty when nothing does."""
+        return _count_text(self.down, self.children_down, " device", ("goes", "go"), "down")
+
+    @property
+    def risk_text(self) -> str:
+        """What runs on without backup, in words; empty when nothing does."""
+        return _count_text(
+            self.lost_redundancy,
+            self.children_lost_redundancy,
+            "",
+            ("keeps", "keep"),
+            "running without backup",
+        )
+
+    @property
+    def is_equipment_affected(self) -> bool:
+        """True when any equipment goes down or loses a feed."""
+        return bool(
+            self.down or self.children_down or self.lost_redundancy or self.children_lost_redundancy
+        )
 
     @property
     def warnings(self) -> list[LoadRow]:
@@ -107,6 +170,28 @@ class PowerReport:
             or self.loads
             or self.hidden
         )
+
+
+def _count_text(
+    devices: Sequence[object],
+    blades: Sequence[object],
+    noun: str,
+    verbs: tuple[str, str],
+    rest: str,
+) -> str:
+    """Return e.g. "5 devices go down, plus 2 blades"; the verb is given for one and for many."""
+
+    def count(rows: Sequence[object], noun: str) -> str:
+        """Return the number with its noun."""
+        return f"{len(rows)}{noun}{'s' if noun and len(rows) != 1 else ''}"
+
+    if not devices and not blades:
+        return ""
+    verb = verbs[len(devices or blades) != 1]
+    if not devices:
+        return f"{count(blades, ' blade')} {verb} {rest}"
+    text = f"{count(devices, noun)} {verb} {rest}"
+    return f"{text}, plus {count(blades, ' blade')}" if blades else text
 
 
 def _sorted_devices(ids: Iterable[int], devices: Mapping[int, Device]) -> list[Device]:
@@ -154,28 +239,18 @@ def build_power_report(
             for device in _sorted_devices(ids, devices)
         ]
 
-    capacities = get_plugin_config(PLUGIN, "capacity_kw")
-    loads = []
-    for device in _sorted_devices(changed, devices):
-        capacity = capacities.get(device.device_type.slug, 0)
-        if capacity is None:
-            continue
-        loads.append(
-            LoadRow(
-                device=device,
-                before_kw=changed[device.pk].before_w / 1000,
-                after_kw=changed[device.pk].after_w / 1000,
-                capacity_kw=capacity or None,
-                warning_percent=get_plugin_config(PLUGIN, "warning_percent"),
-            )
-        )
+    rows = (load_row(device, changed[device.pk]) for device in _sorted_devices(changed, devices))
+    loads = [row for row in rows if row]
     # The UPS first, then the PDUs by rack.
     loads.sort(key=lambda row: -(row.capacity_kw or 0))
 
-    failed = _sorted_devices(impact.failed, devices)
     return PowerReport(
-        failed=failed,
-        path_failed=[device for device in failed if device.power_outlet_count],
+        failed=_sorted_devices(impact.failed, devices),
+        sole_supply_overloaded=[
+            row.device
+            for row in loads
+            if row.is_overloaded and is_last_supply(topology, power, impact.failed, row.device.pk)
+        ],
         failed_without_feed=_sorted_devices(power.failed_without_feed, devices),
         path_lost_redundancy=_sorted_devices(power.path_lost_redundancy, devices),
         path_unpowered=_sorted_devices(power.path_unpowered, devices),
@@ -236,6 +311,16 @@ class NetworkReport:
     def last_link(self) -> list[LinkCountRow]:
         """Devices that run on one last link."""
         return [row for row in self.reduced if row.links.after == 1]
+
+    @property
+    def is_incomplete(self) -> bool:
+        """True when a fallen link or an affected device is not shown."""
+        return bool(self.hidden_links or self.hidden_devices)
+
+    @property
+    def is_visible(self) -> bool:
+        """True when the page has a fallen link or an affected device to show."""
+        return bool(self.links_down or self.isolated or self.reduced)
 
     @property
     def is_empty(self) -> bool:

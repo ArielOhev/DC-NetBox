@@ -1,0 +1,1 @@
+{% load helpers %}<div class="imp-bar {{ bar.state }}"><span>{% if bar.device %}{{ bar.device|linkify }}{% else %}{{ bar.label }}{% endif %}</span><span>{% if bar.state == 'over' %}<i class="mdi mdi-alert" aria-hidden="true"></i> {% endif %}{{ bar.text }}</span></div>
