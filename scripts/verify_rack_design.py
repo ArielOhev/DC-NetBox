@@ -7,7 +7,8 @@ Checks that:
 - the server in it is still where it was before the design;
 - the power that the plugin projects for both racks equals a separate sum of the
   power ports in NetBox, and the capacity is the one described in docs/design.md;
-- no rack PDU is listed as a device without power data.
+- no rack PDU is listed as a device without power data;
+- the load of every PDU bank equals a separate sum over the power cables.
 
 The example design is data in NetBox, not in Git. Without it (a new installation)
 only the plugin version is checked and the rest is skipped.
@@ -80,7 +81,16 @@ print("RESULT " + json.dumps({{
         "rack": device.rack.name,
         "role": device.role.slug,
         "blade": hasattr(device, "parent_bay"),
+        "unit": int(device.position or 0),
+        "height": device.rack.u_height,
+        "banks": sorted({{o.description for o in device.poweroutlets.all()}}),
         "ports": [[p.allocated_draw, p.maximum_draw] for p in device.powerports.all()],
+        "outlets": [
+            [end.device.name, end.description]
+            for port in device.powerports.all()
+            for end in port.connected_endpoints
+            if hasattr(end, "feed_leg")
+        ],
     }} for device in Device.objects.filter(rack__in=racks)],
 }}, default=str))
 """
@@ -114,6 +124,55 @@ def expected_load(devices: list[dict], rack: str) -> int:
     return total
 
 
+def bank_label(text: str) -> str:
+    """Return "Bank 1 / L1" as the editor shows it; a PDU without banks is bank "1"."""
+    return text.removeprefix("Bank ").replace(" / ", " ") or "1"
+
+
+def expected_banks(devices: list[dict], rack: str) -> dict[str, int]:
+    """Return "PDU bank" -> watts after the move, from the raw power cables.
+
+    A device counts in full on each PDU that feeds it: the load when the other
+    side fails. Without a cable to a PDU of this rack it is put on the bank at its
+    own height, bank 1 at the top, on one side or on two like its power supplies.
+    """
+    roles = ("pdu", "power")
+    pdus = {d["name"]: d for d in devices if d["rack"] == rack and d["role"] in roles}
+    loads: dict[str, float] = {}
+    for device in devices:
+        moved = device["name"] == SERVER
+        if (TARGET if moved else device["rack"]) != rack:
+            continue
+        if device["role"] in DISTRIBUTION_ROLES or device["blade"]:
+            continue
+        watts = sum(allocated or maximum or 0 for allocated, maximum in device["ports"])
+        unit = int(PLANNED_MOVE[3]) if moved else device["unit"]
+        cables = [] if moved else device["outlets"]
+        plugs = [(pdu, bank_label(text)) for pdu, text in cables if pdu in pdus]
+        if not plugs and unit:
+            # The names end in left-PDU and right-PDU, so sorted is side A, side B.
+            for pdu in sorted(pdus)[: min(len(device["ports"]), 2)]:
+                banks, height = pdus[pdu]["banks"], int(pdus[pdu]["height"])
+                index = (height - unit) * len(banks) // height
+                plugs.append((pdu, bank_label(banks[index])))
+        for pdu, bank in plugs:
+            shared = sum(name == pdu for name, _ in plugs)
+            loads[f"{pdu} {bank}"] = loads.get(f"{pdu} {bank}", 0) + watts / shared
+    return {name: round(load) for name, load in sorted(loads.items()) if load}
+
+
+def shown_banks(power: dict) -> dict[str, int] | str:
+    """Return "PDU bank" -> watts as the editor shows them, or why there are none."""
+    if not power.get("distribution"):
+        return f"no banks: {power.get('distribution_status')}"
+    loads = {
+        f"{name} {bank_name}": round(bank["allocated_power"] + bank["planned_power"])
+        for name, pdu in power["distribution"]["pdus"].items()
+        for bank_name, bank in pdu["banks"].items()
+    }
+    return {name: load for name, load in sorted(loads.items()) if load}
+
+
 def main() -> None:
     """Run all checks; exit 1 when any of them differs."""
     data = read_netbox()
@@ -138,6 +197,11 @@ def main() -> None:
                 (f"{rack} capacity in W", capacity, round(power["capacity_w"])),
                 (f"{rack} warning level in %", WARN_PERCENT, power["warn_pct"]),
                 (f"{rack} PDUs without power data", [], sorted(pdus & {*power["unknown_devices"]})),
+                (
+                    f"{rack} load per PDU bank in W",
+                    expected_banks(data["devices"], rack),
+                    shown_banks(power),
+                ),
             ]
 
     failures = 0

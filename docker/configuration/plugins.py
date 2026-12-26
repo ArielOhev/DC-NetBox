@@ -44,6 +44,11 @@ PLUGINS_CONFIG = {
         # They pass the power on and draw nothing themselves. Most of our rack PDUs
         # have the role "power"; the default of the plugin covers only "pdu".
         "power_exclude_roles": ["pdu", "power", "ups", "busway"],
+        # Shows every rack PDU beside the rack with the load per bank and phase.
+        # The function is in our own plugin, because the built-in way needs a Power
+        # Feed on every PDU. The PDU capacities are the capacity_kw above.
+        "distribution_mode": "script",
+        "distribution_script": "netbox_impact_simulation.rack_banks.build",
     },
     "netbox_diode_plugin": {
         # Where the Diode server (its own Compose stack, see docker/diode.sh)
