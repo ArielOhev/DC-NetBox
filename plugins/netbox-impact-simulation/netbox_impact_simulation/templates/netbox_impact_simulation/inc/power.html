@@ -1,0 +1,94 @@
+{% load helpers %}
+<h2 class="mt-4 mb-3"><i class="mdi mdi-lightning-bolt" aria-hidden="true"></i> Power</h2>
+
+<div class="row row-cards mb-3">
+  <div class="col-12 col-md-4">
+    <div class="card h-100"><div class="card-status-start bg-red"></div><div class="card-body">
+      <div class="text-secondary">Down</div>
+      <div class="display-5 fw-bold{% if power.down %} text-red{% endif %}">{{ power.down|length }}</div>
+      <div>Lost every power feed{% if power.children_down %}, plus {{ power.children_down|length }} blade{{ power.children_down|length|pluralize }}{% endif %}</div>
+    </div></div>
+  </div>
+  <div class="col-12 col-md-4">
+    <div class="card h-100"><div class="card-status-start bg-orange"></div><div class="card-body">
+      <div class="text-secondary">Lost redundancy</div>
+      <div class="display-5 fw-bold{% if power.lost_redundancy %} text-orange{% endif %}">{{ power.lost_redundancy|length }}</div>
+      <div>Still running, on fewer feeds{% if power.children_lost_redundancy %}, plus {{ power.children_lost_redundancy|length }} blade{{ power.children_lost_redundancy|length|pluralize }}{% endif %}</div>
+    </div></div>
+  </div>
+  <div class="col-12 col-md-4">
+    <div class="card h-100"><div class="card-status-start {% if power.warnings %}bg-red{% elif power.unchecked_loads %}bg-orange{% else %}bg-green{% endif %}"></div><div class="card-body">
+      <div class="text-secondary">Overload warnings</div>
+      <div class="display-5 fw-bold{% if power.warnings %} text-red{% endif %}">{% if power.unchecked_loads and not power.warnings %}Unknown{% else %}{{ power.warnings|length }}{% endif %}</div>
+      <div>UPS or PDU above the safe load after the failure{% if power.unchecked_loads %}. {{ power.unchecked_loads }} could not be checked: no capacity set, or no permission to view{% endif %}</div>
+    </div></div>
+  </div>
+</div>
+
+{% if power.hidden %}
+  <div class="alert alert-warning"><div>{{ power.hidden }} more affected device{{ power.hidden|pluralize }} not shown, because you do not have permission to view {{ power.hidden|pluralize:"it,them" }}.</div></div>
+{% endif %}
+{% if power.failed_without_feed %}
+  <div class="alert alert-warning"><div>No active power feed was found for {% for device in power.failed_without_feed %}{{ device|linkify }}{% if not forloop.last %}, {% endif %}{% endfor %} before the failure, so what depends on {{ power.failed_without_feed|pluralize:"it,them" }} is unknown. Check the cables, the outlets and the status of the power feed.</div></div>
+{% endif %}
+{% if power.is_empty %}
+  <div class="alert alert-info"><div>This failure does not affect the power of any other device.</div></div>
+{% endif %}
+
+{% if power.loads %}
+  <div class="card">
+    <h2 class="card-header">Load on the surviving side</h2>
+    <div class="table-responsive"><table class="table table-hover card-table">
+      <thead><tr><th>Device</th><th>Rack</th><th class="text-end">Before</th><th class="text-end">After</th><th class="text-end">Capacity</th><th class="w-25">After, % of capacity</th></tr></thead>
+      <tbody>
+        {% for row in power.loads %}
+          <tr>
+            <td>{{ row.device|linkify }}</td>
+            <td>{{ row.device.rack|linkify|placeholder }}</td>
+            <td class="text-end">{{ row.before_kw|floatformat:2 }} kW</td>
+            <td class="text-end fw-bold">{{ row.after_kw|floatformat:2 }} kW</td>
+            <td class="text-end">{% if row.capacity_kw %}{{ row.capacity_kw|floatformat }} kW{% else %}Not set{% endif %}</td>
+            <td>
+              {% if row.capacity_kw %}
+                <div class="d-flex align-items-center">
+                  <div class="progress flex-fill me-2" role="img" aria-label="{{ row.before_percent|floatformat:0 }}% before, {{ row.after_percent|floatformat:0 }}% after">
+                    <div class="progress-bar bg-blue" style="width: {{ row.bar_before }}%"></div>
+                    <div class="progress-bar {% if row.is_warning %}bg-red{% else %}bg-orange{% endif %}" style="width: {{ row.bar_added }}%"></div>
+                  </div>
+                  <span class="text-nowrap {% if row.is_warning %}text-red fw-bold{% endif %}">{% if row.is_warning %}<i class="mdi mdi-alert" aria-hidden="true"></i> {% endif %}{{ row.after_percent|floatformat:0 }}%</span>
+                </div>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    <div class="card-footer text-secondary">
+      <span class="badge bg-blue">&nbsp;</span> before the failure
+      <span class="badge bg-orange ms-3">&nbsp;</span> added by the failure
+      <span class="badge bg-red ms-3">&nbsp;</span> added, and above the safe load
+      {% if power.without_draw %}<div class="mt-2">{{ power.without_draw }} powered device{{ power.without_draw|pluralize }} in NetBox {{ power.without_draw|pluralize:"has,have" }} no power draw value and count{{ power.without_draw|pluralize:"s," }} as 0 W.</div>{% endif %}
+    </div>
+  </div>
+{% endif %}
+
+{% include 'netbox_impact_simulation/inc/equipment.html' with title="Down" rows=power.down children=power.children_down color="red" only %}
+{% include 'netbox_impact_simulation/inc/equipment.html' with title="Lost redundancy" rows=power.lost_redundancy children=power.children_lost_redundancy color="orange" show_feeds=True only %}
+
+<div class="card">
+  <h2 class="card-header">Affected power path</h2>
+  <div class="table-responsive"><table class="table table-hover card-table">
+    <thead><tr><th>Device</th><th>Rack</th><th>Type</th><th>State</th></tr></thead>
+    <tbody>
+      {% for device in power.failed %}
+        <tr><td>{{ device|linkify }}</td><td>{{ device.rack|linkify|placeholder }}</td><td>{{ device.device_type }}</td><td><span class="badge text-bg-red">Failed</span></td></tr>
+      {% endfor %}
+      {% for device in power.path_unpowered %}
+        <tr><td>{{ device|linkify }}</td><td>{{ device.rack|linkify|placeholder }}</td><td>{{ device.device_type }}</td><td><span class="badge text-bg-secondary">No power</span></td></tr>
+      {% endfor %}
+      {% for device in power.path_lost_redundancy %}
+        <tr><td>{{ device|linkify }}</td><td>{{ device.rack|linkify|placeholder }}</td><td>{{ device.device_type }}</td><td><span class="badge text-bg-orange">Lost redundancy</span></td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</div>

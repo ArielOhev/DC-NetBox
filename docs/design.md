@@ -62,7 +62,7 @@ A larger, multi-building site would add `BLD-A` → `FL-01` locations between th
 
 ## 4. Power Chain & Audit Model
 
-Side A (`Power-A` → `Power-To-UPS-A` → `UPS-A` → `Busway-A` → `<rack>-L` → `<rack>-left-PDU`) feeds the left side of every rack; Side B (`Power-B` → `Power-To-UPS-B` → `UPS-B` → `Busway-B` → `<rack>-R` → `<rack>-right-PDU`) feeds the right side. This follows how a real track busway (e.g. Starline) distributes power: the busway is a continuous Device, and each rack gets its own tap-off box clipped onto it, modeled as a **PowerOutlet directly on the Busway Device** (one per rack per side, 16 each) so the Busway → PDU link is a real Cable like every other hop in the chain.
+Side A (`Power-A` → `Power-To-UPS-A` → `UPS-A` → `Busway-A` → `<rack>-L` → `<rack>-left-PDU`) feeds the left side of every rack; Side B (`Power-B` → `Power-To-UPS-B` → `UPS-B` → `Busway-B` → `<rack>-R` → `<rack>-right-PDU`) feeds the right side. Racks `A01` and `A02` are the exception, see [below](#two-ways-to-feed-a-rack). This follows how a real track busway (e.g. Starline) distributes power: the busway is a continuous Device, and each rack gets its own tap-off box clipped onto it, modeled as a **PowerOutlet directly on the Busway Device** (one per rack per side, 16 each) so the Busway → PDU link is a real Cable like every other hop in the chain.
 
 ```mermaid
 graph LR
@@ -70,9 +70,22 @@ graph LR
     PB[Power-B] --> PFB[Power-To-UPS-B] --> UPSB[UPS-B] --> BWB[Busway-B] --> TRR["&lt;rack&gt;-R"] --> PDUR["&lt;rack&gt;-right-PDU"] --> PSUR[Device PSUs R]
 ```
 
+### Two ways to feed a rack
+
+The power is modeled in two ways on purpose, to show both of them in NetBox:
+
+| Racks | Path to each rack PDU | What it shows |
+| :--- | :--- | :--- |
+| `A03`-`A08`, `B01`-`B08` | Building panel → UPS → busway tap-off → PDU | The full 2N chain, end to end |
+| `A01`, `A02` | Building panel → one Power Feed per PDU (`A01-L`, `A01-R`, `A02-L`, `A02-R`) → PDU | **Power Utilization** on the rack page |
+
+NetBox calculates a rack's Power Utilization only from Power Feeds that are assigned to that rack. A PDU behind a busway has no such feed, so its rack always shows 0%. `A01` and `A02` have their own feeds (three-phase, 400V, 32A), so their pages show the real figure.
+
+The consequence: `A01` and `A02` do not depend on a UPS or a busway. A simulated UPS failure does not affect them.
+
 ### Modeling decisions
 
-- **Building supply is a Power Panel + Power Feed, separate from the UPS.** Each side has its own main switchboard (`Power-A`, `Power-B`) at Location `DC01` (building level, not the server room), each with exactly one Power Feed cabled into its UPS's `Input` power port. Two separate switchboards, rather than one panel with two feeds, means there is no single point of failure above the UPS, as in a real 2N / Tier III-IV design. The building panels, feeds and their 2 cables are set up by hand in the NetBox UI, not by a script; `scripts/create_power_infrastructure.py` knows their names only so its old-model teardown never deletes them.
+- **Building supply is a Power Panel + Power Feed, separate from the UPS.** Each side has its own main switchboard (`Power-A`, `Power-B`) at Location `DC01` (building level, not the server room), each with one Power Feed cabled into its UPS's `Input` power port, and one for the PDU on its side of `A01` and of `A02`. Two separate switchboards, rather than one panel with two feeds, means there is no single point of failure above the UPS, as in a real 2N / Tier III-IV design. The building panels, feeds and their 6 cables are set up by hand in the NetBox UI, not by a script; `scripts/create_power_infrastructure.py` knows their names only so its old-model teardown never deletes them.
 - **Feed spec:** AC, 3-phase, 400V, 630A breaker. The `UPS-A/B` DeviceType (Galaxy VL 200kVA) draws ~289A at 400V three-phase (200,000W / (400V × √3)), so the breaker is sized with roughly 2.2x headroom over that draw, to cover battery charging and inrush, at a max utilization of 80%. NetBox requires a feed type: A is `primary`, B is `redundant`, which is only NetBox's label; both sides stay Active-Active.
 - **Feed utilization comes from `allocated_draw`.** NetBox 4.7 shows a feed's load by walking the chain down from the UPS `Input` port and summing each device power port's `allocated_draw` (any port with its own draw values set stops the walk there). Until the end devices' power ports have `allocated_draw` set, the feeds show 0VA, which is missing data, not a broken chain.
 - **Device power draw** is split evenly across each device's power ports (one value per PSU for dual-PSU devices) and set on both `maximum_draw` and `allocated_draw`. Passive gear (ODFs, patch panels, KVM consoles) and blade servers (which draw through their chassis, not their own port) stay at 0/unset.
@@ -85,12 +98,34 @@ graph LR
 - **2N capacity & threshold:** single-PDU reference capacity is `22.00 kW`, with an 80% overload threshold of `17.60 kW`. `NO REDUNDANCY` is flagged when fewer than two PDUs are present on a rack, and `OVERLOAD (>80%)` sets a non-zero exit code (`--strict` also fails on `NO REDUNDANCY`).
 - **Dynamic hierarchy & power path tracing:** the script climbs each rack's real `Location` chain (row, pod, room, with `N/A` fallback) and Site, traces power paths up to the connected UPS (showing a partial chain, or an empty value, when unconnected), and writes the full report to `--csv`.
 
+### Simulate Impact (`plugins/netbox-impact-simulation`)
+
+Our own small NetBox plugin. It adds a **Simulate Impact** tab to the page of every device with power outlets (UPS, busway, rack PDU) and shows what happens if that device fails. More failed devices can be added to the same simulation, e.g. `UPS-A` and `B05-right-PDU`.
+
+| Shown | Meaning |
+| :--- | :--- |
+| Down | Equipment that lost every power feed |
+| Lost redundancy | Equipment that lost a feed and still runs, with the PDU that still feeds it |
+| Load on the surviving side | kW before and after for each UPS and rack PDU that takes over load, with a warning above 80% |
+| Affected power path | The failed devices, the busway and PDUs that lost power with them, and a transfer switch that lost one of its inputs |
+
+- **Read-only.** No models, no migrations, no writes. See [SECURITY.md](SECURITY.md) for permissions.
+- **A plugin, not a Custom Script:** Custom Scripts are deprecated in NetBox 4.7.
+- **Follows the cables, not the names.** Power is followed from the building feeds down through ports, cables and the `power_port` of each outlet. A PDU that is cabled straight to a building feed is not affected by a UPS failure, whatever it is called. Feeds that are not active, outlets that are not enabled, cables that are not connected, and devices that are offline, planned, failed or in inventory supply nothing.
+- **Load:** the sum of `allocated_draw` (or `maximum_draw`) of the equipment. When one power supply loses its feed, its share moves to the others. The draw on the UPS `Input` is a rating and is not counted.
+- **Capacity** comes from `PLUGINS_CONFIG` in `docker/configuration/plugins.py`, by device type: UPS 200 kW, `AP8886` rack PDU 22 kW, `AP8959EU3` (16A single-phase, `A02-right-PDU`) 3.7 kW.
+- **Blades** follow their chassis and are counted separately. Passive gear without power ports is never reported.
+- **Layers:** the calculation (`impact/`) does not import Django or NetBox. `engine.py` takes the failed devices and runs one module per layer; `power.py` is the first. Its `out_of_service` result is where a network layer starts.
+- **Speed:** the number of database queries is fixed, however many devices there are.
+
+`./scripts/verify.sh` runs the tests of the calculation and compares the live NetBox with the results expected from this design. The tests of the page need a NetBox with permission to create a test database: `manage.py test netbox_impact_simulation`.
+
 ### Quantities
 
 | Component | Qty | Split |
 | :--- | :--- | :--- |
 | Building main switchboard (Power Panel) | 2 | One per side (`Power-A`, `Power-B`), at Location `DC01` |
-| Building feed (Power Feed) | 2 | One per switchboard, cabled to its UPS's `Input` |
+| Building feed (Power Feed) | 6 | One per UPS, and one per PDU in `A01` and `A02` |
 | UPS | 2 | One per side, in `Server-Room-01` |
 | Busway | 2 | One per side, spans the whole server room |
 | Busway tap-off (PowerOutlet) | 32 | One per rack per side (16 racks × 2), 16 on each Busway |
@@ -254,4 +289,4 @@ Screenshots, SVG architecture & 2N power-chain diagrams, automated Topology View
 | :--- | :--- | :--- |
 | **Topology View** | Yes, in Stage 4 | Visualizes the UPS→Busway→PDU→device power chain (every hop a real Cable) and ToR↔Core cabling. |
 | **NetBox Diode** | Yes, in Stage 6 | Native NetBox discovery; no second scanning tool to run. |
-
+| **Impact Simulation** (our own) | Yes, after Stage 7 | Shows what fails with a UPS, busway or rack PDU. See [section 4](#simulate-impact-pluginsnetbox-impact-simulation). |
