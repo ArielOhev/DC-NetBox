@@ -5,8 +5,10 @@ GigabitEthernet0/0 is up, line protocol is up (connected)
      reliability 255/255, txload 1/255, rxload 1/255
   Encapsulation ARPA, loopback not set
   Keepalive set (10 sec)
-  Auto Duplex, Auto Speed, link type is auto, media type is RJ45
+  Unknown, Unknown, link type is auto, media type is unknown media type
   output flow-control is unsupported, input flow-control is unsupported
+  Auto-duplex, Auto-speed, link type is auto, media type is unknown
+  input flow-control is off, output flow-control is unsupported 
   ARP type: ARPA, ARP Timeout 04:00:00
   Last input 00:00:01, output 00:00:01, output hang never
   Last clearing of "show interface" counters never
@@ -25,8 +27,10 @@ GigabitEthernet0/1 is up, line protocol is up (connected)
      reliability 255/255, txload 1/255, rxload 1/255
   Encapsulation ARPA, loopback not set
   Keepalive set (10 sec)
-  Auto Duplex, Auto Speed, link type is auto, media type is RJ45
+  Unknown, Unknown, link type is auto, media type is unknown media type
   output flow-control is unsupported, input flow-control is unsupported
+  Auto-duplex, Auto-speed, link type is auto, media type is unknown
+  input flow-control is off, output flow-control is unsupported 
   ARP type: ARPA, ARP Timeout 04:00:00
   Last input 00:00:01, output 00:00:01, output hang never
   Last clearing of "show interface" counters never
@@ -46,8 +50,10 @@ GigabitEthernet0/2 is administratively down, line protocol is down (disabled)
      reliability 255/255, txload 1/255, rxload 1/255
   Encapsulation ARPA, loopback not set
   Keepalive set (10 sec)
-  Auto Duplex, Auto Speed, link type is auto, media type is RJ45
+  Unknown, Unknown, link type is auto, media type is unknown media type
   output flow-control is unsupported, input flow-control is unsupported
+  Auto-duplex, Auto-speed, link type is auto, media type is unknown
+  input flow-control is off, output flow-control is unsupported 
   ARP type: ARPA, ARP Timeout 04:00:00
   Last input 00:00:01, output 00:00:01, output hang never
   Last clearing of "show interface" counters never
@@ -66,8 +72,10 @@ GigabitEthernet0/3 is down, line protocol is down (notconnect)
      reliability 255/255, txload 1/255, rxload 1/255
   Encapsulation ARPA, loopback not set
   Keepalive set (10 sec)
-  Auto Duplex, Auto Speed, link type is auto, media type is RJ45
+  Unknown, Unknown, link type is auto, media type is unknown media type
   output flow-control is unsupported, input flow-control is unsupported
+  Auto-duplex, Auto-speed, link type is auto, media type is unknown
+  input flow-control is off, output flow-control is unsupported 
   ARP type: ARPA, ARP Timeout 04:00:00
   Last input 00:00:01, output 00:00:01, output hang never
   Last clearing of "show interface" counters never

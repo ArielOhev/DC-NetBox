@@ -303,6 +303,18 @@ class NeighborTest(unittest.TestCase):
                 self.assertEqual([eth0.same_as(seen), eth1.same_as(seen)], same)
                 self.assertFalse(Peer("srv02", "eth0").same_as(seen))
 
+    def test_no_neighbors(self) -> None:
+        """CDP is on and nobody answers: the documented switch is missing."""
+        outputs = {
+            "show cdp neighbors detail": "\nTotal cdp entries displayed : 0",
+            "show lldp neighbors detail": "% LLDP is not enabled",
+        }
+        result = compare(DOCUMENTED, parse_switch({**OUTPUTS, **outputs}))
+        self.assertEqual(
+            [(line.where, line.switch) for line in result.differences],
+            [("GigabitEthernet0/1", "no neighbor seen, the link is up")],
+        )
+
     def test_both_off(self) -> None:
         """Without neighbors no cable was checked, and that is never "no difference"."""
         off = {
