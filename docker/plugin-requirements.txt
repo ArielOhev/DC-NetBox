@@ -3,3 +3,7 @@
 netbox-topology-views==5.0.3
 netboxlabs-diode-netbox-plugin==1.19.2
 netbox-floorplan-plugin==0.10.0
+
+# Not a plugin: SNMP library for NetBox custom scripts. It has to be in this
+# image because netbox-worker, which runs the scripts, uses the same image.
+pysnmp==7.1.38

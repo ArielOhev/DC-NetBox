@@ -120,6 +120,19 @@ Our own small NetBox plugin. It adds a **Simulate Impact** tab to the page of ev
 
 `./scripts/verify.sh` runs the tests of the calculation and compares the live NetBox with the results expected from this design. The tests of the page need a NetBox with permission to create a test database: `manage.py test netbox_impact_simulation`.
 
+### PDU outlet control (`netbox_scripts/pdu_outlet_control.py`)
+
+Two NetBox custom scripts switch the outlets of a rack PDU over SNMP v2c:
+
+- **PDU Outlet Control:** one outlet of one PDU: on, off or reboot.
+- **Server Power Control:** the outlet that feeds one power supply of a server. The script finds it by following the power cable in NetBox. `scripts/create_server_power_links.py` adds a **Power** button for it to the server pages.
+
+Without **Commit changes** they only read the outlet and say what would happen. With it, they send one command and read the outlet again until the new state is confirmed.
+
+`A02-right-PDU` is an `AP8959EU3`, not an `AP8886` like the other rack PDUs, because this was tested on it. The model is single-phase, 16A, with 24 outlets that can be switched.
+
+Setup: put `PDU_SNMP_COMMUNITY` in `docker/netbox-docker/env/netbox.env` (git-ignored), rebuild the image (it needs `pysnmp`), and upload the script under **Customization > Scripts**. Custom Scripts are deprecated in NetBox 4.7, so this has to move to a plugin before an upgrade that removes them.
+
 ### Quantities
 
 | Component | Qty | Split |

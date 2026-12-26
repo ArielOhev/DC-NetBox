@@ -30,6 +30,13 @@
 - The tab requires view permission on devices, cables, power ports, power outlets and power feeds.
 - The calculation always uses all power connections, because a hidden feed would give a wrong "down". Devices that the user may not view are never named; the page only says how many there are. Their load is part of the totals.
 
+## PDU outlet control
+
+- The scripts change the state of a real outlet, so give the permission to run them only to people who may cut power. They are the only part of the lab that writes to a device over SNMP.
+- The SNMP community comes from the `PDU_SNMP_COMMUNITY` variable. It is never in the code, the log or an error message.
+- SNMP v2c sends the community unencrypted, so use it only inside the lab network, and prefer SNMP v3 anywhere else.
+- Nothing is sent without **Commit changes**, and only devices with the PDU role can be switched.
+
 ## Backups
 
 `docker/netbox.sh backup` writes database dumps to `docker/backups/`, which is git-ignored. A dump contains user accounts and hashed passwords, so treat it like a secret.
