@@ -20,6 +20,7 @@ import network_scan  # noqa: E402
 from network_scan import (  # noqa: E402
     Found,
     addresses_in,
+    answers_ping,
     first_contact,
     netbios_answer,
     pointer_answer,
@@ -162,7 +163,6 @@ class ConnectionTest(unittest.TestCase):
     def test_address_without_ssh(self) -> None:
         for error, exists in (
             (ConnectionRefusedError(), True),
-            (TimeoutError(), True),
             (OSError(errno.EHOSTUNREACH, "No route to host"), False),
             (OSError(errno.ENETUNREACH, "Network is unreachable"), False),
         ):
@@ -171,6 +171,20 @@ class ConnectionTest(unittest.TestCase):
                 mock.patch("socket.create_connection", side_effect=error),
             ):
                 self.assertEqual(first_contact("192.0.2.1"), Found(exists))
+
+    def test_timeout_is_not_a_device(self) -> None:
+        """Only an answer to a ping makes an address that timed out one that is in use."""
+        for answer, expected in ((True, Found(True)), (False, Found(False, silent=True))):
+            with (
+                self.subTest(answer=answer),
+                mock.patch("socket.create_connection", side_effect=TimeoutError()),
+                mock.patch.object(network_scan, "answers_ping", return_value=answer),
+            ):
+                self.assertEqual(first_contact("192.0.2.1"), expected)
+
+    def test_ping_without_permission(self) -> None:
+        with mock.patch("socket.socket", side_effect=PermissionError()):
+            self.assertFalse(answers_ping("127.0.0.1"))
 
     def test_title(self) -> None:
         head = b"HTTP/1.0 200 OK\r\n\r\n"
@@ -226,6 +240,22 @@ class ConnectionTest(unittest.TestCase):
         self.assertEqual(str(found["192.0.2.1"]).split(",")[0], "gw")
         for host in ("192.0.2.2", "192.0.2.3"):
             self.assertEqual(found[host], first[host])
+
+    def test_scan_of_silent_addresses(self) -> None:
+        """Of two addresses that timed out, only the one with an open port is in use."""
+        with (
+            mock.patch.object(
+                network_scan, "first_contact", return_value=Found(False, silent=True)
+            ),
+            mock.patch.object(
+                network_scan, "is_open", side_effect=lambda host, port: (host, port) == ("b", 445)
+            ),
+            mock.patch.object(network_scan, "name_of", return_value="") as name_of,
+        ):
+            found = network_scan.scan(["a", "b"])
+        self.assertFalse(found["a"].exists)
+        self.assertEqual(found["b"], Found(True, ports=(445,)))
+        name_of.assert_called_once_with("b", [])
 
     def test_scan_without_time(self) -> None:
         """After the deadline nothing more is asked, and the result says so."""

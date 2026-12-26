@@ -30,8 +30,8 @@ MAX_ADDRESSES = 256
 # Connections that are open at the same time.
 PROBES = 32
 
-# Seconds to wait for an address. The system needs 3.1 to find out that nothing uses it, so
-# a shorter time could not tell a free address from a device that ignores the connection.
+# Seconds to wait for an address. The system needs 3.1 to find out that nothing uses it, and
+# to know that early saves the questions to a free address.
 FIRST_TIMEOUT = 5.0
 # Seconds to wait for the SSH version line. A virtual switch under load can be slow.
 BANNER_TIMEOUT = 10.0
@@ -67,7 +67,7 @@ MAX_TEXT = 60
 class Found:
     """What is at one address."""
 
-    # Whether anything uses the address.
+    # Whether anything uses the address, which needs an answer of any kind from it.
     exists: bool
     # The SSH version line, for example SSH-2.0-Cisco-1.25. Empty without SSH.
     banner: str = ""
@@ -79,6 +79,9 @@ class Found:
     title: str = ""
     # Whether there was time for all questions.
     complete: bool = True
+    # Whether the first connection only timed out. The address is then free, or it has a
+    # device with a firewall, and only an open port can still tell.
+    silent: bool = False
 
     @property
     def is_cisco(self) -> bool:
@@ -152,8 +155,12 @@ def first_contact(
     """Say whether anything uses the address, and read its SSH version line."""
     try:
         connection = socket.create_connection((host, port), FIRST_TIMEOUT)
-    except (ConnectionRefusedError, TimeoutError):
-        return Found(exists=True)  # it refused, or it is there and ignores the connection
+    except ConnectionRefusedError:
+        return Found(exists=True)
+    except TimeoutError:
+        # Not a sign of a device: Linux limits how many "no route to host" messages it sends
+        # to a container, so with many free addresses some of them end here.
+        return Found(exists=True) if answers_ping(host) else Found(exists=False, silent=True)
     except OSError as exc:
         return Found(exists=exc.errno == errno.ECONNRESET)
     received = b""
@@ -174,6 +181,18 @@ def first_contact(
             if not part:
                 break
     return Found(exists=True)
+
+
+def answers_ping(host: str) -> bool:
+    """Say whether the address answers a ping. Without permission to send one, it does not."""
+    echo = struct.pack("!BBHHH", 8, 0, 0, 0, 1)  # the system fills in the checksum and the id
+    with contextlib.suppress(OSError):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP) as connection:
+            connection.settimeout(TIMEOUT)
+            connection.connect((host, 0))
+            connection.send(echo)
+            return connection.recv(64)[:1] == b"\0"
+    return False
 
 
 def is_open(host: str, port: int) -> bool:
@@ -320,12 +339,18 @@ def scan(hosts: Sequence[str]) -> dict[str, Found]:
     with ThreadPoolExecutor(max_workers=PROBES) as pool:
         found = dict(zip(hosts, pool.map(first_contact, hosts)))
         # A Cisco switch is read with a login by the caller, so nothing more is asked here.
-        others = [host for host in hosts if found[host].exists and not found[host].is_cisco]
+        others = [
+            host
+            for host in hosts
+            if (found[host].exists or found[host].silent) and not found[host].is_cisco
+        ]
 
         pairs = [(host, port) for host in others for port in PORTS]
         answers = pool.map(lambda pair: in_time() and is_open(*pair), pairs)
         opened = [pair for pair, answer in zip(pairs, answers) if answer]
         ports = {host: tuple(port for owner, port in opened if owner == host) for host in others}
+        # A silent address without an open port is free as far as anyone can see.
+        others = [host for host in others if found[host].exists or ports[host]]
 
         servers = [host for host in others if 53 in ports[host]][:2]
 
@@ -344,6 +369,8 @@ def scan(hosts: Sequence[str]) -> dict[str, Found]:
     for host in others:
         found[host] = replace(
             found[host],
+            exists=True,
+            silent=False,
             ports=ports[host],
             name=names[host],
             title=titles[host],
