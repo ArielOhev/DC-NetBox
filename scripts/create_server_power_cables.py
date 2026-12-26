@@ -17,12 +17,19 @@ to the named outlet on its rack's left/right PDU:
 PDU outlets are looked up by the exact name in the sheet (e.g.
 "7") on "<rack>-left-PDU"/"<rack>-right-PDU".
 
+An existing cable is left alone, also when the sheet names another outlet.
+To move the cables of a PDU to the outlets in the sheet, name it with --move.
+The outlets of a three-phase PDU belong to a phase (feed leg), so this is how
+a change in the balance between the phases gets into NetBox.
+
 Usage (from the repo root, with the venv active):
     python scripts/create_server_power_cables.py
+    python scripts/create_server_power_cables.py --move A01-left-PDU --dry-run
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 from pathlib import Path
@@ -40,16 +47,17 @@ NO_OUTLET_VALUES = {None, "—", "-", "", "TBD"}
 
 
 class Counters:
-    """Tallies how many cables were created vs. already in place."""
+    """Tallies how many cables were created, moved or already in place."""
 
     def __init__(self) -> None:
-        """Start both counters at zero."""
+        """Start every counter at zero."""
         self.created = 0
+        self.moved = 0
         self.unchanged = 0
 
     def report(self, label: str) -> None:
-        """Print the label and its created/unchanged summary."""
-        print(f"{label}: {self.created} created, {self.unchanged} unchanged.")
+        """Print the label and its created/moved/unchanged summary."""
+        print(f"{label}: {self.created} created, {self.moved} moved, {self.unchanged} unchanged.")
 
 
 def fail(message: str) -> None:
@@ -139,11 +147,30 @@ def ensure_cable(
     port: Record,
     outlet: Record,
     counters: Counters,
+    move: bool,
+    dry_run: bool,
 ) -> None:
     """Get or create the Cable between a Device's power port and a PDU's
-    power outlet, identified by whether the port already has a Cable."""
+    power outlet, identified by whether the port already has a Cable. With
+    `move`, a Cable on another outlet of the same PDU goes to this one."""
+    route = f"{port.device.name}/{port.name} <-> {outlet.device.name}/{outlet.name}"
     if port.cable is not None:
-        counters.unchanged += 1
+        ends = port.connected_endpoints or []
+        if not move or [end.id for end in ends] == [outlet.id]:
+            counters.unchanged += 1
+            return
+        if [end.device.id for end in ends] != [outlet.device.id]:
+            fail(f"{route}: the port is cabled to another PDU, not moving it")
+        if outlet.cable is not None:
+            fail(f"{route}: the outlet is in use")
+        counters.moved += 1
+        print(f"  moved cable {route} (was outlet {ends[0].name})")
+        if not dry_run:
+            move_cable(nb, port, outlet)
+        return
+    if dry_run:
+        counters.created += 1
+        print(f"  created cable {route}")
         return
     nb.dcim.cables.create(
         a_terminations=[{"object_type": "dcim.powerport", "object_id": port.id}],
@@ -151,12 +178,42 @@ def ensure_cable(
         status="connected",
     )
     counters.created += 1
-    print(f"  created cable {port.device.name}/{port.name} <-> {outlet.device.name}/{outlet.name}")
+    print(f"  created cable {route}")
+
+
+def move_cable(nb: pynetbox.api, port: Record, outlet: Record) -> None:
+    """Change the outlet end of a port's Cable, so the Cable itself is kept."""
+    cable = dict(nb.dcim.cables.get(port.cable.id))
+    side = next(
+        side
+        for side in ("a_terminations", "b_terminations")
+        if cable[side][0]["object_type"] == "dcim.poweroutlet"
+    )
+    nb.dcim.cables.update(
+        [
+            {
+                "id": cable["id"],
+                side: [{"object_type": "dcim.poweroutlet", "object_id": outlet.id}],
+            }
+        ]
+    )
 
 
 def main() -> None:
     """Cable every Device with a real PDU outlet to its rack's PDUs."""
+    parser = argparse.ArgumentParser(description="Cable the devices to their rack PDUs.")
+    parser.add_argument(
+        "--move", action="append", default=[], metavar="PDU", help="move cables on this PDU"
+    )
+    parser.add_argument("--dry-run", action="store_true", help="show changes, write nothing")
+    args = parser.parse_args()
+
     nb = connect()
+    if args.dry_run:
+        print("Dry run: nothing is written to NetBox.")
+    for name in args.move:
+        if nb.dcim.devices.get(name=name) is None:
+            fail(f"PDU {name!r} not found")
     counters = Counters()
 
     for row in read_inventory_rows(INVENTORY_XLSX):
@@ -182,10 +239,24 @@ def main() -> None:
         left_port, right_port = psu_ports(device, nb)
 
         if left_outlet_name not in NO_OUTLET_VALUES:
-            ensure_cable(nb, left_port, power_outlet(nb, left_pdu, left_outlet_name), counters)
+            ensure_cable(
+                nb,
+                left_port,
+                power_outlet(nb, left_pdu, left_outlet_name),
+                counters,
+                left_pdu.name in args.move,
+                args.dry_run,
+            )
 
         if right_outlet_name not in NO_OUTLET_VALUES and right_port is not None:
-            ensure_cable(nb, right_port, power_outlet(nb, right_pdu, right_outlet_name), counters)
+            ensure_cable(
+                nb,
+                right_port,
+                power_outlet(nb, right_pdu, right_outlet_name),
+                counters,
+                right_pdu.name in args.move,
+                args.dry_run,
+            )
 
     counters.report("Cable")
 
