@@ -13,7 +13,7 @@
 | :--- | :--- |
 | Where is a device, and what is in this rack? | NetBox racks, locations and device types |
 | Which PDU, busway and UPS feed a device? | Real power cables, end to end |
-| What happens if a UPS, a busway or a PDU fails? | **Simulate Impact** tab on the device page |
+| What happens if a UPS, a PDU, a switch, a fiber panel or a server fails? | **Simulate Impact** tab on the device page |
 | Which racks are over the safe load? | `scripts/rack_utilization_alert.py` |
 | Is every device redundant, documented and within the rack weight? | `playbooks/report_*.yml` |
 | Is there something on the network that nobody documented? | NetBox Diode and Orb discovery |

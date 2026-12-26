@@ -5,7 +5,10 @@ The expected results come from the design: the inventory file, the device types
 and docs/design.md section 4: racks A01 and A02 are fed directly from the
 building panels, all other racks through a UPS and a busway. A difference
 therefore means that NetBox is not cabled like the design, or that the
-calculation is wrong. The script never changes either of them; it prints the
+calculation is wrong. The links that should fall are worked out here from
+data/Inventory/data_cables.csv and the panel device types, without NetBox.
+
+The script never changes either of them; it prints the
 difference and the PDUs that are fed in another way than the design says.
 
 Usage (from the repo root), normally through scripts/verify.sh:
@@ -14,16 +17,26 @@ Usage (from the repo root), normally through scripts/verify.sh:
 
 from __future__ import annotations
 
+import csv
 import json
 import os
+import re
 import subprocess
 import sys
+from collections import Counter
+from pathlib import Path
 
 CONTAINER = os.environ.get("NETBOX_CONTAINER", "netbox-docker-netbox-1")
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CABLES_FILE = REPO_ROOT / "data" / "Inventory" / "data_cables.csv"
+PANEL_TYPES = REPO_ROOT / "data" / "device-types" / "device-types" / "fibernet"
 MANAGE = ["/opt/netbox/venv/bin/python", "/opt/netbox/netbox/manage.py"]
 
 # The simulation has to be ready within this time, page rendering not included.
 MAX_SECONDS = 2.0
+# The number of queries is fixed by design, whatever fails and however big the
+# site is. It is lower when nothing falls, as empty lookups are skipped.
+MAX_QUERIES = 18
 # Loads are compared in kW; the expected values are rounded.
 TOLERANCE_KW = 0.05
 
@@ -50,6 +63,21 @@ SCENARIOS: list[tuple[list[str], dict[str, int], dict[str, tuple[float, float]]]
         {},
     ),
 ]
+
+# Devices whose failure is checked against the cable file: an access switch, both
+# core switches, a central HDF, a rack ODF, two switches at once, and a server.
+NETWORK_SCENARIOS = [
+    ["dc1-p1-a3-acc-sw01"],
+    ["dc1-p1-a4-core-sw01"],
+    ["dc1-p2-a8-core-sw01"],
+    ["dc1-z01-hdf01"],
+    ["dc1-p1-a4-odf01"],
+    ["dc1-p1-a3-acc-sw01", "dc1-p2-a7-acc-sw01"],
+    ["dc1-p1-a2-dell-srv01"],
+]
+
+# A port in the cable file: device, port type and port name.
+Port = tuple[str, str, str]
 
 # Rack PDUs that a building feed supplies directly, by design.
 DIRECT_PDUS = {"A01-left-PDU", "A01-right-PDU", "A02-left-PDU", "A02-right-PDU"}
@@ -81,7 +109,7 @@ def simulate(devices: list[str]) -> dict:
     return json.loads(output[output.index("{\n") :])
 
 
-def check(devices: list[str], counts: dict[str, int], loads: dict, result: dict) -> list[str]:
+def check(counts: dict[str, int], loads: dict, result: dict) -> list[str]:
     """Return one line per difference between the expected and the real result."""
     problems = [
         f"{key}: expected {expected}, got {len(result[key])}"
@@ -100,23 +128,118 @@ def check(devices: list[str], counts: dict[str, int], loads: dict, result: dict)
     return problems
 
 
+def read_panel_ports() -> tuple[dict[str, tuple[str, int]], dict[str, int]]:
+    """Return front port -> (rear port, position), and rear port -> positions.
+
+    The panel types agree on every port name, so one table serves all of them.
+    Read with a pattern, so that this script needs nothing but Python.
+    """
+    fronts: dict[str, tuple[str, int]] = {}
+    positions: dict[str, int] = {}
+    for path in sorted(PANEL_TYPES.glob("*.yml")):
+        front_text, rear_text = path.read_text(encoding="utf-8").split("\nrear-ports:")
+        for entry in front_text.split("\n- name: ")[1:]:
+            rear = re.search(r"rear_port: (\S+)\s+rear_port_position: (\d+)", entry)
+            fronts[entry.split()[0]] = (rear[1], int(rear[2]))
+        for entry in rear_text.split("\n- name: ")[1:]:
+            positions[entry.split()[0]] = int(re.search(r"positions: (\d+)", entry)[1])
+    return fronts, positions
+
+
+def expected_links() -> list[tuple[Port, Port, set[str]]]:
+    """Follow the cables in the file from every interface to the other end.
+
+    Returns both ends and all devices on the way, once per link. Paths that do
+    not end at an interface are left out.
+    """
+    fronts, positions = read_panel_ports()
+    rears = {target: name for name, target in fronts.items()}
+    peers: dict[Port, Port] = {}
+    with CABLES_FILE.open(encoding="utf-8", newline="") as file:
+        for row in csv.DictReader(file):
+            a, b = ((row[f"{s}_device"], row[f"{s}_type"], row[f"{s}_port"]) for s in "ab")
+            peers[a], peers[b] = b, a
+
+    links = {}
+    for start in peers:
+        if start[1] != "interface":
+            continue
+        port, devices, stack = peers[start], {start[0]}, []
+        while port:
+            device, kind, name = port
+            devices.add(device)
+            if kind == "interface":
+                links[frozenset((start, port))] = (start, port, devices)
+                break
+            if kind == "frontport":
+                rear, position = fronts[name]
+                # The fiber keeps its position inside a trunk with several fibers.
+                if positions[rear] > 1:
+                    stack.append(position)
+                port = peers.get((device, "rearport", rear))
+            else:
+                position = stack.pop() if positions[name] > 1 else 1
+                port = peers.get((device, "frontport", rears[name, position]))
+    return list(links.values())
+
+
+def check_links(links: list[tuple[Port, Port, set[str]]], out: set[str], result: dict) -> list[str]:
+    """Return one line per difference between the cable file and the result."""
+
+    def count(rows: list[tuple[Port, Port, set[str]]]) -> Counter[str]:
+        """Return device -> number of links."""
+        return Counter(device for a, b, _ in rows for device in {a[0], b[0]})
+
+    down = [link for link in links if link[2] & out]
+    before, after = count(links), count([link for link in links if not link[2] & out])
+    changed = {device for device in count(down) if device not in out}
+    pairs = {frozenset((f"{a[0]} {a[2]}", f"{b[0]} {b[2]}")) for a, b, _ in down}
+    checks = {
+        "links_down": (pairs, {frozenset(pair) for pair in result["links_down"]}),
+        "isolated": ({d for d in changed if not after[d]}, set(result["isolated"])),
+        "reduced": (
+            {d: [before[d], after[d]] for d in changed if after[d]},
+            result["reduced"],
+        ),
+    }
+    problems = [
+        f"{key}: expected {expected}, got {real}"
+        for key, (expected, real) in checks.items()
+        if expected != real
+    ]
+    if len(result["links_down"]) != len(down):
+        problems.append(f"links_down: expected {len(down)} rows, got {len(result['links_down'])}")
+    return problems
+
+
 def main() -> None:
     """Run all scenarios; exit 1 when any of them differs."""
     failures = 0
     queries = set()
-    for devices, counts, loads in SCENARIOS:
+    links = expected_links()
+    print(f"Data links in the cable file, end to end: {len(links)}")
+    if not links:
+        sys.exit("[FAIL] No link found in the cable file, nothing to compare with.")
+    network: list[tuple[list[str], dict, dict]] = [(names, {}, {}) for names in NETWORK_SCENARIOS]
+    for devices, counts, loads in SCENARIOS + network:
         result = simulate(devices)
         queries.add(result["queries"])
-        problems = check(devices, counts, loads, result)
+        problems = check(counts, loads, result)
+        # What lost power is checked above, and is the input for the links.
+        no_power = (*result["path_unpowered"], *result["down"], *result["children_down"])
+        problems += check_links(links, {*devices, *no_power}, result)
         failures += bool(problems)
-        title = f"{' + '.join(devices)} ({result['queries']} queries, {result['seconds']} s)"
+        title = (
+            f"{' + '.join(devices)}: {len(result['links_down'])} links down "
+            f"({result['queries']} queries, {result['seconds']} s)"
+        )
         print(f"[{'FAIL' if problems else 'OK'}] {title}")
         for problem in problems:
             print(f"       {problem}")
 
-    if len(queries) > 1:
+    if max(queries) > MAX_QUERIES:
         failures += 1
-        print(f"[FAIL] The number of queries depends on the simulation: {sorted(queries)}")
+        print(f"[FAIL] {max(queries)} queries for one simulation, the limit is {MAX_QUERIES}")
 
     if failures:
         lines = manage("shell", "-c", DIRECT_QUERY).splitlines()
