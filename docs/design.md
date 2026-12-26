@@ -112,7 +112,7 @@ Our own small NetBox plugin. It adds a **Simulate Impact** tab to the page of ev
 
 The page answers in this order:
 
-1. **Summary:** how many devices go down, how many keep running without backup, and whether the surviving side can carry the load. A UPS or PDU above 80% of its capacity is shown in red.
+1. **Summary:** how many devices go down, how many keep running without backup, and whether the surviving side can carry the load. A UPS or PDU above 80% of its capacity is shown in red. When something cannot be shown or judged, the summary says that the result is incomplete.
 2. **Diagram:** the power chain of both sides, with the affected racks between them, or the devices when a single rack is affected. Click a box to see its devices. The state is always written in words, not only shown in color.
 3. **Details:** tables that open on a click.
 
@@ -120,6 +120,7 @@ The page answers in this order:
 | :--- | :--- |
 | Down | Equipment that lost every power feed |
 | Running without backup | Equipment that lost a feed and still runs, with the PDU that still feeds it |
+| UPS, busway and PDUs | The ones that lost their power, and a transfer switch that lost one of its inputs |
 | Load on the surviving side | kW before and after for each UPS and rack PDU that takes over load, with a warning above 80% |
 | Network links down | Every data link that fell, from interface to interface, with the panels between them. Also the devices that still run but lost all or some of their links; a device on its last link is marked |
 | Incomplete cabling | Ports that are cabled through a failed device, but whose cables do not reach another interface in NetBox. They are not counted as links |

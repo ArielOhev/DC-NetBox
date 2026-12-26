@@ -114,6 +114,11 @@ class SimulateImpactViewTest(TestCase):
         self.assertFalse(diagram.by_rack)
         self.assertEqual((diagram.top.bar.label, diagram.top.bar.state), ("PDU-A", "failed"))
         self.assertEqual((diagram.bottom.bar.label, diagram.bottom.bar.state), ("PDU-B", "on"))
+        # The panel is only named for a user who may view it.
+        self.assertEqual([node.label for node in diagram.top.sources], ["Power"])
+        self.assertNotContains(response, "Panel<")
+        self.add_permissions("dcim.view_powerpanel")
+        diagram = self.client.get(self.url(self.pdus["A"])).context["diagram"]
         self.assertEqual([node.label for node in diagram.top.sources], ["Panel"])
         boxes = {b.label: (b.state, b.top, b.bottom, b.note) for b in diagram.boxes}
         self.assertEqual(
@@ -192,6 +197,8 @@ class SimulateImpactViewTest(TestCase):
         self.assertEqual(response.context["power"].hidden, 3)
         for device in (self.server, self.console, self.blade):
             self.assertNotContains(response, f">{device.name}<")
+        self.assertContains(response, "The result is incomplete")
+        self.assertNotContains(response, "No equipment goes down")
         self.assertHttpStatus(self.client.get(self.url(self.server)), 404)
 
     def test_hidden_chassis(self) -> None:
@@ -200,6 +207,37 @@ class SimulateImpactViewTest(TestCase):
         response = self.client.get(self.url(self.pdus["A"]))
         self.assertContains(response, ">blade<")
         self.assertNotContains(response, ">server<")
+        self.assertEqual(response.context["power"].down_text, "")
+        self.assertContains(response, "1 blade keeps running without backup")
+        self.assertContains(response, "More may be affected")
+
+    def test_transfer_switch(self) -> None:
+        """A transfer switch that loses one input is named, though its equipment runs on."""
+        self.add_permissions(*PERMISSIONS)
+        self.add_equipment("ats", self.pdus)
+        ats = Device.objects.get(name="ats")
+        self.add_equipment("router", {"C": ats})
+        # The outlets of a transfer switch get their power from either input.
+        PowerOutlet.objects.filter(device=ats).update(power_port=None)
+        Device.objects.filter(pk__in=[self.console.pk, self.server.pk]).update(status="offline")
+        response = self.client.get(self.url(self.pdus["A"]))
+        self.assertEqual(response.context["power"].path_lost_redundancy, [ats])
+        self.assertContains(response, "No equipment goes down")
+        self.assertContains(response, "Running on fewer power inputs")
+        self.assertContains(response, "Lost a power input, still running")
+        self.assertContains(response, "imp-sum risk")
+
+    def test_unpowered_pdu(self) -> None:
+        """A PDU that feeds nothing is listed when it loses its power."""
+        self.add_permissions(*PERMISSIONS)
+        self.add_equipment("strip", {"A": self.pdus["A"]})
+        strip = Device.objects.get(name="strip")
+        PowerOutlet.objects.create(device=strip, name="1", power_port=strip.powerports.first())
+        Device.objects.filter(pk__in=[self.console.pk, self.server.pk]).update(status="offline")
+        response = self.client.get(self.url(self.pdus["A"]))
+        self.assertEqual(response.context["power"].path_unpowered, [strip])
+        self.assertContains(response, "1 UPS, busway or PDU device without power")
+        self.assertContains(response, "<td>No power</td>")
 
     def test_failed_device_without_feed(self) -> None:
         """The page says that the result is unknown, not that nothing is affected."""
@@ -208,6 +246,9 @@ class SimulateImpactViewTest(TestCase):
         response = self.client.get(self.url(self.pdus["A"]))
         self.assertContains(response, "No active power feed was found")
         self.assertNotContains(response, "No other device is affected")
+        self.assertNotContains(response, "No equipment goes down")
+        self.assertContains(response, "The result is incomplete")
+        self.assertContains(response, "imp-sum risk")
         self.assertIsNone(response.context["diagram"])
 
     def test_unchecked_loads(self) -> None:
@@ -402,6 +443,9 @@ class SimulateImpactNetworkTest(TestCase):
         self.assertEqual((network.links_down, network.hidden_links), ([], 2))
         self.assertEqual(network.hidden_devices, 2)
         self.assertFalse(network.is_empty)
+        self.assertContains(response, "The result is incomplete")
+        self.assertNotContains(response, "0 network links")
+        self.assertNotContains(response, "No equipment goes down")
         for name in ("switch-1", "switch-3", "panel-1", "panel-2"):
             self.assertNotContains(response, f">{name}<")
 

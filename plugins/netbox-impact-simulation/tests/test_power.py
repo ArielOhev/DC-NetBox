@@ -16,7 +16,7 @@ package.__path__ = [str(ROOT)]
 sys.modules["impact"] = package
 
 from impact.engine import Impact, Topology, simulate  # noqa: E402
-from impact.power import Inlet, Outlet, PowerTopology  # noqa: E402
+from impact.power import Inlet, Outlet, PowerTopology, is_last_supply  # noqa: E402
 
 
 class Site:
@@ -150,6 +150,32 @@ class PowerImpactTest(unittest.TestCase):
         self.site.add("PDU-A-bypass", "feed")
         self.site.add("other-console", "PDU-A-bypass")
         self.assertNotIn(self.site.id("other-console"), self.site.fail("UPS-A").power.down)
+
+    def is_last_supply(self, pdu: str, *failed: str) -> bool:
+        """Tell if the PDU is the last supply of what it feeds, after a failure."""
+        power = PowerTopology(self.site.inlets, self.site.outlets, self.site.parents)
+        impact = self.site.fail(*failed)
+        return is_last_supply(power, impact.power, impact.failed, self.site.id(pdu))
+
+    def test_last_supply(self) -> None:
+        """The other side is the last supply, on every level of it."""
+        self.assertFalse(self.is_last_supply("PDU-B"))
+        for name in ("PDU-B", "Busway-B", "UPS-B"):
+            self.assertTrue(self.is_last_supply(name, "UPS-A"))
+        self.assertFalse(self.is_last_supply("PDU-A", "UPS-A"), "it feeds nothing any more")
+
+    def test_last_supply_next_to_a_building_feed(self) -> None:
+        """Equipment that also has its own building feed does not go down."""
+        self.site.add("cooler", "PDU-B", "feed")
+        self.assertFalse(self.is_last_supply("PDU-B", "UPS-A"))
+
+    def test_last_supply_of_a_transfer_switch(self) -> None:
+        """A transfer switch with a second input keeps running, one without it does not."""
+        self.site.add("switch-1", "PDU-B")
+        self.site.add("router", "switch-1")
+        self.assertTrue(self.is_last_supply("PDU-B", "UPS-A"))
+        self.site.add("switch-2", "PDU-B", "feed")
+        self.assertFalse(self.is_last_supply("PDU-B", "UPS-A"))
 
     def test_equipment_without_power_before_is_not_reported(self) -> None:
         """A device that was never cabled is not a result of the failure."""

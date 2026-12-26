@@ -7,7 +7,7 @@ from test_power import Site
 
 from impact.diagram import Diagram, State, build_diagram  # isort: skip
 from impact.engine import Topology, simulate  # isort: skip
-from impact.power import Inlet, PowerTopology  # isort: skip
+from impact.power import Inlet, Outlet, PowerTopology  # isort: skip
 
 
 class DiagramTest(unittest.TestCase):
@@ -111,6 +111,31 @@ class DiagramTest(unittest.TestCase):
         self.site.add("R2-C", "Busway-C")
         self.site.add("router", "R2-C")
         self.racks[self.site.id("router")] = 2
+        self.assertIsNone(self.draw("UPS-A"))
+
+    def test_source_without_power_port(self) -> None:
+        """Equipment on a device with outlets and no power port does not stop the drawing."""
+        strip = self.site.id("strip")
+        self.site.outlets.append(Outlet(len(self.site.outlets) + 1, strip))
+        lamp = self.site.id("lamp")
+        outlet_id = self.site.outlets[-1].id
+        self.site.inlets.append(Inlet(len(self.site.inlets) + 1, lamp, outlet_ids=(outlet_id,)))
+        self.racks[lamp] = 4
+        boxes = {box.id: box for box in self.draw("UPS-A").boxes}
+        self.assertEqual(boxes[4].taps, (None, None))
+        self.assertFalse(boxes[4].is_direct)
+        self.assertTrue(boxes[3].is_direct)
+        self.assertFalse(boxes[1].is_direct)
+
+    def test_one_bar_above_the_other(self) -> None:
+        """A server plugged straight into a busway does not turn one chain into two sides."""
+        site = self.site = Site()
+        site.add("UPS-A", "feed")
+        site.add("Busway-A", "UPS-A")
+        site.add("R1-A", "Busway-A")
+        site.add("server-1", "R1-A")
+        site.add("server-2", "Busway-A")
+        self.racks = {site.id("server-1"): 1, site.id("server-2"): 2}
         self.assertIsNone(self.draw("UPS-A"))
 
     def test_two_supplies_in_the_chain(self) -> None:

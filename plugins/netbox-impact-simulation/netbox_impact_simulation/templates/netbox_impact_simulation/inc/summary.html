@@ -1,30 +1,28 @@
 {% load helpers %}
-<div class="card imp-sum {% if power.down or power.children_down or power.warnings or network.isolated %}bad{% elif power.is_equipment_affected or not network.is_empty %}risk{% endif %}">
+<div class="card imp-sum {% if power.down or power.children_down or power.warnings or network.isolated %}bad{% elif power.is_equipment_affected or power.is_incomplete or power.is_path_affected or not network.is_empty %}risk{% endif %}">
   <div class="card-body">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
       <div>
         {% if power %}
           {% if power.is_equipment_affected %}
-            <div class="imp-head">
-              {% if power.down or power.children_down %}
-                <span class="imp-bad">{% if power.down %}{{ power.down|length }} device{{ power.down|length|pluralize:" goes,s go" }} down{% if power.children_down %}, plus {{ power.children_down|length }} blade{{ power.children_down|length|pluralize }}{% endif %}{% else %}{{ power.children_down|length }} blade{{ power.children_down|length|pluralize:" goes,s go" }} down{% endif %}</span>{% if power.lost_redundancy %},{% endif %}
-              {% elif power.lost_redundancy %}
-                <span>No device goes down,</span>
-              {% endif %}
-              {% if power.lost_redundancy %}
-                <span class="imp-warn">{{ power.lost_redundancy|length }} keep{{ power.lost_redundancy|length|pluralize:"s," }} running without backup{% if power.children_lost_redundancy %}, plus {{ power.children_lost_redundancy|length }} blade{{ power.children_lost_redundancy|length|pluralize }}{% endif %}</span>
-              {% endif %}
-            </div>
-          {% elif not network.is_empty %}
-            <div class="imp-head">
-              <span class="imp-bad">{{ network.links_down|length }} network link{{ network.links_down|length|pluralize:" goes,s go" }} down</span>{% if network.isolated %},
-                <span class="imp-bad">{{ network.isolated|length }} device{{ network.isolated|length|pluralize:" is,s are" }} left without a link</span>
-              {% endif %}
-            </div>
-          {% elif power.is_empty %}
+            <div class="imp-head">{% if power.down_text %}<span class="imp-bad">{{ power.down_text }}</span>{% else %}<span>No device goes down</span>{% endif %}{% if power.risk_text %}, <span class="imp-warn">{{ power.risk_text }}</span>{% endif %}</div>
+          {% elif network.links_down or network.isolated %}
+            <div class="imp-head imp-bad">{% if network.links_down %}{{ network.links_down|length }} network link{{ network.links_down|length|pluralize:" goes,s go" }} down{% if network.isolated %}, {% endif %}{% endif %}{% if network.isolated %}{{ network.isolated|length }} device{{ network.isolated|length|pluralize:" is,s are" }} left without a link{% endif %}</div>
+          {% elif power.is_incomplete or network.is_incomplete %}
+            <div class="imp-head imp-warn">The result is incomplete</div>
+          {% elif power.is_empty and network.is_empty %}
             <div class="imp-head">No other device is affected</div>
           {% else %}
             <div class="imp-head">No equipment goes down</div>
+          {% endif %}
+          {% if power.is_incomplete or network.is_incomplete %}
+            <div class="imp-warn"><i class="mdi mdi-alert" aria-hidden="true"></i> More may be affected than what is shown here. The notes below say why.</div>
+          {% endif %}
+          {% if power.path_lost_redundancy %}
+            <div class="imp-warn">Running on fewer power inputs: {% for device in power.path_lost_redundancy %}{{ device|linkify }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+          {% endif %}
+          {% if power.path_unpowered and not diagram %}
+            <div class="text-secondary">{{ power.path_unpowered|length }} UPS, busway or PDU device{{ power.path_unpowered|length|pluralize }} without power</div>
           {% endif %}
 
           {% if power.warnings %}
@@ -36,12 +34,10 @@
               <div class="text-secondary"><i class="mdi mdi-check text-green" aria-hidden="true"></i> {{ row.device }} can carry the load: {{ row.before_kw|floatformat:"-2" }} to {{ row.after_kw|floatformat:"-2" }} kW, {{ row.after_percent|floatformat:0 }}% of its capacity</div>
             {% endwith %}
           {% endif %}
-          {% if not network.is_empty %}
-            {% if power.is_equipment_affected %}
-              <div class="text-secondary">{{ network.links_down|length }} network link{{ network.links_down|length|pluralize:" goes,s go" }} down{% if network.isolated %}, {{ network.isolated|length }} device{{ network.isolated|length|pluralize:" is,s are" }} left without a link{% endif %}</div>
-            {% elif network.reduced %}
-              <div class="text-secondary">{{ network.reduced|length }} device{{ network.reduced|length|pluralize:" keeps,s keep" }} fewer links{% if network.last_link %}, {{ network.last_link|length }} of them on one last link{% endif %}</div>
-            {% endif %}
+          {% if power.is_equipment_affected and network.links_down %}
+            <div class="text-secondary">{{ network.links_down|length }} network link{{ network.links_down|length|pluralize:" goes,s go" }} down{% if network.isolated %}, {{ network.isolated|length }} device{{ network.isolated|length|pluralize:" is,s are" }} left without a link{% endif %}</div>
+          {% elif not power.is_equipment_affected and network.reduced %}
+            <div class="text-secondary">{{ network.reduced|length }} device{{ network.reduced|length|pluralize:" keeps,s keep" }} fewer links{% if network.last_link %}, {{ network.last_link|length }} of them on one last link{% endif %}</div>
           {% endif %}
           {% if power.failed|length > 1 %}<div class="text-secondary">Failed together: {% for device in power.failed %}{{ device|linkify }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
         {% else %}

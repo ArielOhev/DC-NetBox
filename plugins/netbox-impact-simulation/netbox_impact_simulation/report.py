@@ -1,6 +1,6 @@
 """Turn the ids of an impact into rows for the page and the command."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from dcim.models import Device, Interface, Rack
@@ -9,7 +9,7 @@ from netbox.plugins import get_plugin_config
 
 from .impact.engine import Impact
 from .impact.network import DeviceLinks
-from .impact.power import LoadChange, PowerTopology
+from .impact.power import LoadChange, PowerTopology, is_last_supply
 
 PLUGIN = "netbox_impact_simulation"
 
@@ -98,7 +98,7 @@ class PowerReport:
     lost_redundancy: list[EquipmentRow]
     children_lost_redundancy: list[EquipmentRow]
     loads: list[LoadRow]
-    # Rack PDUs above their capacity that are the only supply left for their equipment.
+    # UPS and PDUs above their capacity that are the last supply of everything they feed.
     sole_supply_overloaded: list[Device]
     # Affected devices that the user has no permission to view.
     hidden: int
@@ -117,6 +117,32 @@ class PowerReport:
         """The surviving UPS or PDU that is closest to, or furthest above, its capacity."""
         known = [row for row in self.loads if row.capacity_kw]
         return max(known, key=lambda row: row.after_percent, default=None)
+
+    @property
+    def is_incomplete(self) -> bool:
+        """True when something is affected that the page cannot show or does not know."""
+        return bool(self.hidden or self.failed_without_feed)
+
+    @property
+    def is_path_affected(self) -> bool:
+        """True when a UPS, busway or PDU loses its power, or one of its inputs."""
+        return bool(self.path_unpowered or self.path_lost_redundancy)
+
+    @property
+    def down_text(self) -> str:
+        """What goes down, in words; empty when nothing does."""
+        return _count_text(self.down, self.children_down, " device", ("goes", "go"), "down")
+
+    @property
+    def risk_text(self) -> str:
+        """What runs on without backup, in words; empty when nothing does."""
+        return _count_text(
+            self.lost_redundancy,
+            self.children_lost_redundancy,
+            "",
+            ("keeps", "keep"),
+            "running without backup",
+        )
 
     @property
     def is_equipment_affected(self) -> bool:
@@ -146,23 +172,32 @@ class PowerReport:
         )
 
 
+def _count_text(
+    devices: Sequence[object],
+    blades: Sequence[object],
+    noun: str,
+    verbs: tuple[str, str],
+    rest: str,
+) -> str:
+    """Return e.g. "5 devices go down, plus 2 blades"; the verb is given for one and for many."""
+
+    def count(rows: Sequence[object], noun: str) -> str:
+        """Return the number with its noun."""
+        return f"{len(rows)}{noun}{'s' if noun and len(rows) != 1 else ''}"
+
+    if not devices and not blades:
+        return ""
+    verb = verbs[len(devices or blades) != 1]
+    if not devices:
+        return f"{count(blades, ' blade')} {verb} {rest}"
+    text = f"{count(devices, noun)} {verb} {rest}"
+    return f"{text}, plus {count(blades, ' blade')}" if blades else text
+
+
 def _sorted_devices(ids: Iterable[int], devices: Mapping[int, Device]) -> list[Device]:
     """Return the viewable devices of these ids, by rack and then by name."""
     found = [devices[i] for i in ids if i in devices]
     return sorted(found, key=lambda d: (d.rack.name if d.rack else "", d.name or ""))
-
-
-def _sole_supplies(impact: Impact, topology: PowerTopology) -> set[int]:
-    """Return the devices that are the only supply left for everything they feed directly."""
-    outlet_device = {outlet.id: outlet.device_id for outlet in topology.outlets}
-    supplies: dict[int, set[int]] = {}
-    for inlet in topology.inlets:
-        if inlet.id in impact.power.live_inlets and inlet.device_id not in impact.power.loads:
-            sources = {outlet_device[i] for i in inlet.outlet_ids if i in outlet_device}
-            supplies.setdefault(inlet.device_id, set()).update(sources)
-    feeding = {source for sources in supplies.values() for source in sources}
-    shared = {source for sources in supplies.values() if len(sources) > 1 for source in sources}
-    return feeding - shared
 
 
 def build_power_report(
@@ -209,11 +244,12 @@ def build_power_report(
     # The UPS first, then the PDUs by rack.
     loads.sort(key=lambda row: -(row.capacity_kw or 0))
 
-    sole_supply = _sole_supplies(impact, topology)
     return PowerReport(
         failed=_sorted_devices(impact.failed, devices),
         sole_supply_overloaded=[
-            row.device for row in loads if row.is_overloaded and row.device.pk in sole_supply
+            row.device
+            for row in loads
+            if row.is_overloaded and is_last_supply(topology, power, impact.failed, row.device.pk)
         ],
         failed_without_feed=_sorted_devices(power.failed_without_feed, devices),
         path_lost_redundancy=_sorted_devices(power.path_lost_redundancy, devices),
@@ -275,6 +311,16 @@ class NetworkReport:
     def last_link(self) -> list[LinkCountRow]:
         """Devices that run on one last link."""
         return [row for row in self.reduced if row.links.after == 1]
+
+    @property
+    def is_incomplete(self) -> bool:
+        """True when a fallen link or an affected device is not shown."""
+        return bool(self.hidden_links or self.hidden_devices)
+
+    @property
+    def is_visible(self) -> bool:
+        """True when the page has a fallen link or an affected device to show."""
+        return bool(self.links_down or self.isolated or self.reduced)
 
     @property
     def is_empty(self) -> bool:

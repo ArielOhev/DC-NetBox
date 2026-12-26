@@ -33,6 +33,23 @@
     {% endif %}
   </details>
 
+  {% if power.is_path_affected %}
+  <details class="imp-sec">
+    <summary>UPS, busway and PDUs <span class="badge {% if power.path_unpowered %}text-bg-red{% else %}text-bg-orange{% endif %} ms-2">{% if power.path_unpowered %}{{ power.path_unpowered|length }}{% else %}{{ power.path_lost_redundancy|length }}{% endif %}</span></summary>
+    <div class="table-responsive"><table class="table table-hover card-table">
+      <thead><tr><th class="w-50">Device</th><th>Rack</th><th>State</th></tr></thead>
+      <tbody>
+        {% for device in power.path_unpowered %}
+          <tr><td>{{ device|linkify }}</td><td>{{ device.rack|linkify|placeholder }}</td><td>No power</td></tr>
+        {% endfor %}
+        {% for device in power.path_lost_redundancy %}
+          <tr><td>{{ device|linkify }}</td><td>{{ device.rack|linkify|placeholder }}</td><td>Lost a power input, still running</td></tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+  </details>
+  {% endif %}
+
   <details class="imp-sec">
     <summary>Load on the surviving side <span class="badge {% if power.warnings %}text-bg-red{% elif power.unchecked_loads %}text-bg-orange{% elif power.loads %}text-bg-green{% else %}text-bg-secondary{% endif %} ms-2">{% if power.warnings %}{{ power.worst_load.after_percent|floatformat:0 }}%{% elif power.unchecked_loads %}Not checked{% elif power.loads %}OK{% else %}No change{% endif %}</span></summary>
     {% if power.loads %}
@@ -67,9 +84,11 @@
   {% endif %}
 
   <details class="imp-sec"{% if not power.is_equipment_affected %} open{% endif %}>
-    <summary>Network links down <span class="badge {% if network.links_down %}text-bg-red{% else %}text-bg-secondary{% endif %} ms-2">{{ network.links_down|length }}</span></summary>
+    <summary>Network links down <span class="badge {% if network.links_down %}text-bg-red{% else %}text-bg-secondary{% endif %} ms-2">{% if network.is_incomplete %}{{ network.links_down|length }} shown{% else %}{{ network.links_down|length }}{% endif %}</span></summary>
     {% if network.is_empty %}
       <p class="px-4 text-secondary">No link goes down: NetBox has no complete data link that ends on, or passes through, a device that is out of service. A link whose cables are not documented in NetBox cannot be shown.</p>
+    {% elif not network.is_visible %}
+      <p class="px-4 text-secondary">Links go down, but you do not have permission to view them.</p>
     {% endif %}
     {% include 'netbox_impact_simulation/inc/links.html' with title="No link left" rows=network.isolated color="red" only %}
     {% include 'netbox_impact_simulation/inc/links.html' with title="Fewer links" rows=network.reduced color="orange" only %}

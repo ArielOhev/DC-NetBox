@@ -6,7 +6,7 @@ device with inlets is equipment that consumes power.
 """
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 
 
@@ -234,3 +234,13 @@ def simulate_power(topology: PowerTopology, failed: frozenset[int]) -> PowerImpa
             if inlet.draw_w is None and inlet.device_id in powered_before - graph.path_devices
         ),
     )
+
+
+def is_last_supply(
+    topology: PowerTopology, impact: PowerImpact, failed: Set[int], pdu: int
+) -> bool:
+    """Tell if everything that a UPS or PDU still feeds goes down when it fails as well."""
+    after = simulate_power(topology, frozenset(failed | {pdu})).live_inlets
+    device = {inlet.id: inlet.device_id for inlet in topology.inlets}
+    losing = {device[i] for i in impact.live_inlets - after} - {pdu}
+    return bool(losing) and losing.isdisjoint(device[i] for i in after)

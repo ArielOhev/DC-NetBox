@@ -54,6 +54,8 @@ class Box:
     pdu_ids: frozenset[int]
     # One line per side. None when the box has no cable to that side.
     taps: tuple[State | None, ...]
+    # True when a building feed supplies a PDU of the box, without a side between them.
+    is_direct: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,7 +157,11 @@ def _sides(cabling: _Cabling, bars: Collection[int], names: Mapping[int, str]) -
     """Return the one or two sides, in the order of their names."""
     if not 1 <= len(bars) <= 2:
         raise _DoesNotFit
-    return tuple(cabling.side(bar) for bar in sorted(bars, key=lambda i: (names.get(i, ""), i)))
+    sides = tuple(cabling.side(bar) for bar in sorted(bars, key=lambda i: (names.get(i, ""), i)))
+    # One bar above the other is a single chain, not two sides.
+    if any(node.device_id in bars for side in sides for node in side.sources):
+        raise _DoesNotFit
+    return sides
 
 
 def _by_device(
@@ -202,12 +208,14 @@ def _by_rack(
         devices.setdefault(rack, set()).add(device_id)
         pdus.setdefault(rack, set()).update(cabling.sources[device_id])
 
-    bars = {bar for group in pdus.values() for pdu in group for bar in cabling.sources[pdu]}
+    # A device can have outlets and no power port, so no entry in the sources.
+    above = {pdu: cabling.sources.get(pdu, {}) for group in pdus.values() for pdu in group}
+    bars = {bar for sources in above.values() for bar in sources}
     sides = _sides(cabling, bars, names)
 
     def tap(rack: int | None, bar: int) -> State | None:
         """Return the line between a rack and a side."""
-        lines = [cabling.sources[p][bar] for p in pdus[rack] if bar in cabling.sources[p]]
+        lines = [above[pdu][bar] for pdu in pdus[rack] if bar in above[pdu]]
         return (State.ON if any(lines) else State.OFF) if lines else None
 
     return Diagram(
@@ -219,6 +227,7 @@ def _by_rack(
                 frozenset(devices[rack]),
                 frozenset(pdus[rack]),
                 tuple(tap(rack, side.bar.device_id) for side in sides),
+                any(cabling.feeds.get(pdu) for pdu in pdus[rack]),
             )
             for rack in devices
         ),

@@ -165,7 +165,7 @@ class _Builder:
             elif failed:
                 failed_text = f"{len(failed)} failed"
             if state == "ok":
-                note = "Not affected" if any(box.taps) else "Direct feed"
+                note = "Direct feed" if box.is_direct and not any(box.taps) else OK
         else:
             risk = "Without backup" if count[RISK] else ""
             down = DOWN if count[DOWN] else ""
@@ -205,7 +205,10 @@ def build_diagram_view(
     viewable: QuerySet[Device],
     viewable_feeds: QuerySet[PowerFeed],
 ) -> DiagramView | None:
-    """Return the diagram, or None when the failure affects no power or it does not fit."""
+    """Return the diagram, or None when the failure affects no power or it does not fit.
+
+    The page names the panel of each feed, so leave out the feeds of hidden panels.
+    """
     if not (impact.power.down or impact.power.lost_redundancy):
         return None
     involved = {inlet.device_id for inlet in topology.inlets} | topology.parents.keys()
