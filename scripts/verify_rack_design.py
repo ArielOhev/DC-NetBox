@@ -7,7 +7,8 @@ Checks that:
 - the server in it is still where it was before the design;
 - the power that the plugin projects for both racks equals a separate sum of the
   power ports in NetBox, and the capacity is the one described in docs/design.md;
-- no rack PDU is listed as a device without power data.
+- no rack PDU is listed as a device without power data;
+- the load of every PDU bank equals a separate sum over the power cables.
 
 The example design is data in NetBox, not in Git. Without it (a new installation)
 only the plugin version is checked and the rest is skipped.
@@ -41,6 +42,9 @@ PLANNED_MOVE = ["move", SERVER, TARGET, 8.0, "front"]
 # B01: no feed of its own, so power_capacity_default_w from plugins.py.
 CAPACITY_W = {SOURCE: 17736, TARGET: 22000}
 WARN_PERCENT = 80
+# The moved server has no cables in the target rack yet, so the editor puts it on
+# the bank beside its new units (U8), on both PDUs.
+PLANNED_BANK = "5 L3"
 # They pass the power on, so counting them would count the load twice.
 DISTRIBUTION_ROLES = {"pdu", "power", "ups", "busway"}
 TOLERANCE_W = 1
@@ -81,6 +85,12 @@ print("RESULT " + json.dumps({{
         "role": device.role.slug,
         "blade": hasattr(device, "parent_bay"),
         "ports": [[p.allocated_draw, p.maximum_draw] for p in device.powerports.all()],
+        "outlets": [
+            [end.device.name, end.description]
+            for port in device.powerports.all()
+            for end in port.connected_endpoints
+            if hasattr(end, "feed_leg")
+        ],
     }} for device in Device.objects.filter(rack__in=racks)],
 }}, default=str))
 """
@@ -114,6 +124,45 @@ def expected_load(devices: list[dict], rack: str) -> int:
     return total
 
 
+def expected_banks(devices: list[dict], rack: str) -> dict[str, int]:
+    """Return "PDU bank" -> watts after the move, from the raw power cables.
+
+    A device counts in full on each PDU that feeds it: the load when the other
+    side fails.
+    """
+    pdus = {d["name"] for d in devices if d["rack"] == rack and d["role"] in ("pdu", "power")}
+    loads: dict[str, float] = {}
+    for device in devices:
+        watts = sum(allocated or maximum or 0 for allocated, maximum in device["ports"])
+        if device["name"] == SERVER:
+            plugs = [(pdu, PLANNED_BANK) for pdu in pdus] if rack == TARGET else []
+        elif device["name"] in pdus:
+            continue
+        else:
+            # "Bank 1 / L1" is shown as "1 L1"; a PDU without banks is bank "1".
+            plugs = [
+                (pdu, text.removeprefix("Bank ").replace(" / ", " ") or "1")
+                for pdu, text in device["outlets"]
+                if pdu in pdus
+            ]
+        for pdu, bank in plugs:
+            shared = sum(name == pdu for name, _ in plugs)
+            loads[f"{pdu} {bank}"] = loads.get(f"{pdu} {bank}", 0) + watts / shared
+    return {name: round(load) for name, load in sorted(loads.items()) if load}
+
+
+def shown_banks(power: dict) -> dict[str, int] | str:
+    """Return "PDU bank" -> watts as the editor shows them, or why there are none."""
+    if not power.get("distribution"):
+        return f"no banks: {power.get('distribution_status')}"
+    loads = {
+        f"{name} {bank_name}": round(bank["allocated_power"] + bank["planned_power"])
+        for name, pdu in power["distribution"]["pdus"].items()
+        for bank_name, bank in pdu["banks"].items()
+    }
+    return {name: load for name, load in sorted(loads.items()) if load}
+
+
 def main() -> None:
     """Run all checks; exit 1 when any of them differs."""
     data = read_netbox()
@@ -138,6 +187,11 @@ def main() -> None:
                 (f"{rack} capacity in W", capacity, round(power["capacity_w"])),
                 (f"{rack} warning level in %", WARN_PERCENT, power["warn_pct"]),
                 (f"{rack} PDUs without power data", [], sorted(pdus & {*power["unknown_devices"]})),
+                (
+                    f"{rack} load per PDU bank in W",
+                    expected_banks(data["devices"], rack),
+                    shown_banks(power),
+                ),
             ]
 
     failures = 0
