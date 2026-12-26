@@ -3,6 +3,7 @@
 manage.py test netbox_impact_simulation
 """
 
+from collections.abc import Mapping
 from unittest.mock import patch
 
 from core.models import ObjectType
@@ -17,6 +18,7 @@ from dcim.models import (
     PowerOutlet,
     PowerPanel,
     PowerPort,
+    Rack,
     RearPort,
     Site,
 )
@@ -30,6 +32,7 @@ from utilities.testing import TestCase, create_test_device
 
 from netbox_impact_simulation.impact.engine import simulate
 from netbox_impact_simulation.report import build_network_report, build_power_report
+from netbox_impact_simulation.screen import build_diagram_view
 from netbox_impact_simulation.topology import load_topology
 
 PERMISSIONS = (
@@ -56,19 +59,18 @@ class SimulateImpactViewTest(TestCase):
             inlet = PowerPort.objects.create(device=pdu, name="Input")
             feed = PowerFeed.objects.create(power_panel=cls.panel, name=f"Feed-{side}")
             Cable(a_terminations=[feed], b_terminations=[inlet]).save()
-        cls.server = cls.add_equipment("server", "AB")
-        cls.console = cls.add_equipment("console", "A")
+        cls.server = cls.add_equipment("server", cls.pdus)
+        cls.console = cls.add_equipment("console", {"A": cls.pdus["A"]})
         cls.blade = create_test_device("blade")
         # Set directly: the parent/child roles of the device types do not matter here.
         bay = DeviceBay(device=cls.server, name="Bay 1", installed_device=cls.blade)
         DeviceBay.objects.bulk_create([bay])
 
     @classmethod
-    def add_equipment(cls, name: str, sides: str) -> Device:
-        """Create a device with one 500 W power supply on each given side."""
+    def add_equipment(cls, name: str, pdus: Mapping[str, Device]) -> Device:
+        """Create a device with one 500 W power supply on each given PDU."""
         device = create_test_device(name)
-        for side in sides:
-            pdu = cls.pdus[side]
+        for side, pdu in pdus.items():
             outlet = PowerOutlet.objects.create(
                 device=pdu, name=f"to {name}", power_port=pdu.powerports.first()
             )
@@ -103,6 +105,61 @@ class SimulateImpactViewTest(TestCase):
         self.assertEqual([row.device for row in power.children_lost_redundancy], [self.blade])
         self.assertEqual([(r.before_kw, r.after_kw) for r in power.loads], [(0.5, 1.0)])
         self.assertEqual(power.hidden, 0)
+
+    def test_diagram(self) -> None:
+        """The diagram shows both sides, with the devices between them."""
+        self.add_permissions(*PERMISSIONS)
+        response = self.client.get(self.url(self.pdus["A"]))
+        diagram = response.context["diagram"]
+        self.assertFalse(diagram.by_rack)
+        self.assertEqual((diagram.top.bar.label, diagram.top.bar.state), ("PDU-A", "failed"))
+        self.assertEqual((diagram.bottom.bar.label, diagram.bottom.bar.state), ("PDU-B", "on"))
+        self.assertEqual([node.label for node in diagram.top.sources], ["Panel"])
+        boxes = {b.label: (b.state, b.top, b.bottom, b.note) for b in diagram.boxes}
+        self.assertEqual(
+            boxes,
+            {
+                "console": ("down", "off", "none", ""),
+                "server": ("risk", "off", "on", "+ 1 blade"),
+            },
+        )
+        self.assertContains(response, "1 device goes down")
+        self.assertContains(response, "1 keeps running without backup")
+
+    def test_diagram_by_rack(self) -> None:
+        """With several racks each box is a rack, and a failed PDU is named in it."""
+        self.add_permissions(*PERMISSIONS)
+        busway = create_test_device("Busway")
+        inlet = PowerPort.objects.create(device=busway, name="Input")
+        feed = PowerFeed.objects.create(power_panel=self.panel, name="Feed-C")
+        Cable(a_terminations=[feed], b_terminations=[inlet]).save()
+        site = Site.objects.first()
+        for name in ("R1", "R2"):
+            rack = Rack.objects.create(site=site, name=name)
+            pdu = create_test_device(f"{name}-PDU", rack=rack)
+            port = PowerPort.objects.create(device=pdu, name="Input")
+            tap = PowerOutlet.objects.create(device=busway, name=name, power_port=inlet)
+            Cable(a_terminations=[tap], b_terminations=[port]).save()
+            self.pdus[name] = pdu
+            device = self.add_equipment(f"{name}-server", {name: pdu})
+            Device.objects.filter(pk=device.pk).update(rack=rack)
+
+        diagram = self.client.get(self.url(busway)).context["diagram"]
+        self.assertTrue(diagram.by_rack)
+        self.assertIsNone(diagram.bottom)
+        boxes = {b.label: (b.state, b.down, b.note, b.top) for b in diagram.boxes}
+        self.assertEqual(
+            boxes,
+            {
+                "R1": ("down", "1 down", "", "off"),
+                "R2": ("down", "1 down", "", "off"),
+                "No rack": ("ok", "", "Direct feed", "none"),
+            },
+        )
+        failed = {"also_failed": [self.pdus["R2"].pk]}
+        diagram = self.client.get(self.url(self.pdus["R1"]), failed).context["diagram"]
+        self.assertEqual([b.failed for b in diagram.boxes], ["PDU failed", "PDU failed", ""])
+        self.assertEqual(diagram.top.bar.state, "on")
 
     def test_additional_failure(self) -> None:
         """A second device from the form joins the same simulation."""
@@ -150,7 +207,8 @@ class SimulateImpactViewTest(TestCase):
         PowerFeed.objects.update(status="offline")
         response = self.client.get(self.url(self.pdus["A"]))
         self.assertContains(response, "No active power feed was found")
-        self.assertNotContains(response, "does not affect the power")
+        self.assertNotContains(response, "No other device is affected")
+        self.assertIsNone(response.context["diagram"])
 
     def test_unchecked_loads(self) -> None:
         """Without a capacity the page does not claim that there is no overload."""
@@ -165,8 +223,22 @@ class SimulateImpactViewTest(TestCase):
         capacity = {self.pdus["B"].device_type.slug: 1.2}
         with patch.dict(settings.PLUGINS_CONFIG["netbox_impact_simulation"], capacity_kw=capacity):
             power = self.client.get(self.url(self.pdus["A"])).context["power"]
+            page = self.client.get(self.url(self.pdus["A"]))
         self.assertEqual([row.device for row in power.warnings], [self.pdus["B"]])
+        self.assertEqual(page.context["diagram"].bottom.bar.state, "over")
+        # 1.0 of 1.2 kW is above the safe load, but a breaker does not trip on it.
+        self.assertContains(page, "above the safe load at 83%")
+        self.assertNotContains(page, "If its breaker trips")
         self.assertEqual(power.unchecked_loads, 0)
+
+    def test_overloaded_sole_supply(self) -> None:
+        """The page warns about the breaker when nothing else feeds the equipment."""
+        self.add_permissions(*PERMISSIONS)
+        capacity = {self.pdus["B"].device_type.slug: 0.8}
+        with patch.dict(settings.PLUGINS_CONFIG["netbox_impact_simulation"], capacity_kw=capacity):
+            response = self.client.get(self.url(self.pdus["A"]))
+        self.assertContains(response, "overloaded at 125%")
+        self.assertContains(response, "If its breaker trips")
 
     def test_offline_pdu(self) -> None:
         """A PDU with status offline is not a second feed."""
@@ -209,13 +281,17 @@ class SimulateImpactViewTest(TestCase):
                 topology = load_topology()
                 impact = simulate(topology, [self.pdus["A"].pk])
                 report = build_power_report(impact, topology.power, Device.objects.all())
+                diagram = build_diagram_view(
+                    impact, topology.power, Device.objects.all(), PowerFeed.objects.all()
+                )
+                self.assertIsNotNone(diagram)
                 for row in report.lost_redundancy:
                     str((row.device, row.device.role, row.device.rack, row.device.device_type))
             return len(queries)
 
         few = count()
         for number in range(10):
-            self.add_equipment(f"extra-{number}", "AB")
+            self.add_equipment(f"extra-{number}", self.pdus)
         self.assertEqual(count(), few)
 
 
@@ -281,8 +357,9 @@ class SimulateImpactNetworkTest(TestCase):
         self.assertEqual(row.causes, [self.panels[0]])
         self.assertEqual([r.device for r in network.isolated], [self.switches[0]])
         self.assertEqual([r.device for r in network.last_link], [self.switches[1]])
-        self.assertContains(response, "does not affect the power")
-        self.assertNotContains(response, "Affected power path")
+        self.assertContains(response, "1 network link goes down")
+        self.assertIsNone(response.context["diagram"])
+        self.assertNotContains(response, "Running without backup")
 
     def test_failed_side_comes_first(self) -> None:
         """Links are listed from the failed switch, with the panels in that order."""

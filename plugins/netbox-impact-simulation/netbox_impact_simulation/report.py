@@ -3,13 +3,13 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-from dcim.models import Device, Interface
+from dcim.models import Device, Interface, Rack
 from django.db.models import QuerySet
 from netbox.plugins import get_plugin_config
 
 from .impact.engine import Impact
 from .impact.network import DeviceLinks
-from .impact.power import PowerTopology
+from .impact.power import LoadChange, PowerTopology
 
 PLUGIN = "netbox_impact_simulation"
 
@@ -40,6 +40,11 @@ class LoadRow:
         return (self.after_percent or 0) > self.warning_percent
 
     @property
+    def is_overloaded(self) -> bool:
+        """True above the capacity itself, where a breaker can trip."""
+        return (self.after_percent or 0) > 100
+
+    @property
     def bar_before(self) -> str:
         """Width of the "before" part of the bar, as a CSS number."""
         return f"{min(self.before_percent or 0, 100):.1f}"
@@ -51,6 +56,20 @@ class LoadRow:
         return f"{max(added, 0):.1f}"
 
 
+def load_row(device: Device, load: LoadChange) -> LoadRow | None:
+    """Return the load of a UPS or PDU, or None for a type that is left out on purpose."""
+    capacity = get_plugin_config(PLUGIN, "capacity_kw").get(device.device_type.slug, 0)
+    if capacity is None:
+        return None
+    return LoadRow(
+        device=device,
+        before_kw=load.before_w / 1000,
+        after_kw=load.after_w / 1000,
+        capacity_kw=capacity or None,
+        warning_percent=get_plugin_config(PLUGIN, "warning_percent"),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class EquipmentRow:
     """One affected device and the power path devices that still feed it."""
@@ -60,14 +79,17 @@ class EquipmentRow:
     parent: Device | None = None
     still_fed_by: list[Device] = field(default_factory=list)
 
+    @property
+    def rack(self) -> Rack | None:
+        """The rack of the device; a blade is in the rack of its chassis."""
+        return self.device.rack or (self.parent.rack if self.parent else None)
+
 
 @dataclass(frozen=True, slots=True)
 class PowerReport:
     """The power section of the page."""
 
     failed: list[Device]
-    # The failed devices that are a UPS, busway or PDU.
-    path_failed: list[Device]
     failed_without_feed: list[Device]
     path_unpowered: list[Device]
     path_lost_redundancy: list[Device]
@@ -76,6 +98,8 @@ class PowerReport:
     lost_redundancy: list[EquipmentRow]
     children_lost_redundancy: list[EquipmentRow]
     loads: list[LoadRow]
+    # Rack PDUs above their capacity that are the only supply left for their equipment.
+    sole_supply_overloaded: list[Device]
     # Affected devices that the user has no permission to view.
     hidden: int
     # UPS and PDUs whose load rises, but that the user has no permission to view.
@@ -87,6 +111,19 @@ class PowerReport:
     def unchecked_loads(self) -> int:
         """Loads that cannot be compared with a capacity, so "no warning" is not certain."""
         return self.hidden_loads + sum(row.capacity_kw is None for row in self.loads)
+
+    @property
+    def worst_load(self) -> LoadRow | None:
+        """The surviving UPS or PDU that is closest to, or furthest above, its capacity."""
+        known = [row for row in self.loads if row.capacity_kw]
+        return max(known, key=lambda row: row.after_percent, default=None)
+
+    @property
+    def is_equipment_affected(self) -> bool:
+        """True when any equipment goes down or loses a feed."""
+        return bool(
+            self.down or self.children_down or self.lost_redundancy or self.children_lost_redundancy
+        )
 
     @property
     def warnings(self) -> list[LoadRow]:
@@ -113,6 +150,19 @@ def _sorted_devices(ids: Iterable[int], devices: Mapping[int, Device]) -> list[D
     """Return the viewable devices of these ids, by rack and then by name."""
     found = [devices[i] for i in ids if i in devices]
     return sorted(found, key=lambda d: (d.rack.name if d.rack else "", d.name or ""))
+
+
+def _sole_supplies(impact: Impact, topology: PowerTopology) -> set[int]:
+    """Return the devices that are the only supply left for everything they feed directly."""
+    outlet_device = {outlet.id: outlet.device_id for outlet in topology.outlets}
+    supplies: dict[int, set[int]] = {}
+    for inlet in topology.inlets:
+        if inlet.id in impact.power.live_inlets and inlet.device_id not in impact.power.loads:
+            sources = {outlet_device[i] for i in inlet.outlet_ids if i in outlet_device}
+            supplies.setdefault(inlet.device_id, set()).update(sources)
+    feeding = {source for sources in supplies.values() for source in sources}
+    shared = {source for sources in supplies.values() if len(sources) > 1 for source in sources}
+    return feeding - shared
 
 
 def build_power_report(
@@ -154,28 +204,17 @@ def build_power_report(
             for device in _sorted_devices(ids, devices)
         ]
 
-    capacities = get_plugin_config(PLUGIN, "capacity_kw")
-    loads = []
-    for device in _sorted_devices(changed, devices):
-        capacity = capacities.get(device.device_type.slug, 0)
-        if capacity is None:
-            continue
-        loads.append(
-            LoadRow(
-                device=device,
-                before_kw=changed[device.pk].before_w / 1000,
-                after_kw=changed[device.pk].after_w / 1000,
-                capacity_kw=capacity or None,
-                warning_percent=get_plugin_config(PLUGIN, "warning_percent"),
-            )
-        )
+    rows = (load_row(device, changed[device.pk]) for device in _sorted_devices(changed, devices))
+    loads = [row for row in rows if row]
     # The UPS first, then the PDUs by rack.
     loads.sort(key=lambda row: -(row.capacity_kw or 0))
 
-    failed = _sorted_devices(impact.failed, devices)
+    sole_supply = _sole_supplies(impact, topology)
     return PowerReport(
-        failed=failed,
-        path_failed=[device for device in failed if device.power_outlet_count],
+        failed=_sorted_devices(impact.failed, devices),
+        sole_supply_overloaded=[
+            row.device for row in loads if row.is_overloaded and row.device.pk in sole_supply
+        ],
         failed_without_feed=_sorted_devices(power.failed_without_feed, devices),
         path_lost_redundancy=_sorted_devices(power.path_lost_redundancy, devices),
         path_unpowered=_sorted_devices(power.path_unpowered, devices),

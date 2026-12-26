@@ -22,8 +22,13 @@ class Inlet:
     draw_w: float | None = 0
     # Outlets at the far end of the cable.
     outlet_ids: tuple[int, ...] = ()
-    # True when the far end is a building power feed.
-    has_feed: bool = False
+    # Active building power feeds at the far end of the cable.
+    feed_ids: tuple[int, ...] = ()
+
+    @property
+    def has_feed(self) -> bool:
+        """True when a building power feed supplies this inlet."""
+        return bool(self.feed_ids)
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +87,8 @@ class PowerImpact:
     still_fed_by: Mapping[int, frozenset[int]]
     # All devices without power or failed: the starting point for other layers.
     out_of_service: frozenset[int]
+    # Inlets that still get power after the failure.
+    live_inlets: frozenset[int]
     # Powered equipment with a power port that has no draw value, so the loads
     # are too low by an unknown amount.
     without_draw: frozenset[int]
@@ -220,6 +227,7 @@ def simulate_power(topology: PowerTopology, failed: frozenset[int]) -> PowerImpa
             for device_id in lost_redundancy
         },
         out_of_service=frozenset(failed | unpowered | children_down),
+        live_inlets=frozenset(live_after),
         without_draw=frozenset(
             inlet.device_id
             for inlet in topology.inlets

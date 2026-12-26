@@ -1,0 +1,108 @@
+{% load helpers %}
+<div class="card">
+  {% if not power.is_empty %}
+  <details class="imp-sec">
+    <summary>Down <span class="badge {% if power.down or power.children_down %}text-bg-red{% else %}text-bg-secondary{% endif %} ms-2">{{ power.down|length }}</span>{% if power.children_down %} <span class="text-secondary fw-normal">+ {{ power.children_down|length }} blade{{ power.children_down|length|pluralize }}</span>{% endif %}</summary>
+    {% if power.down or power.children_down %}
+      {% include 'netbox_impact_simulation/inc/equipment.html' with rows=power.down children=power.children_down only %}
+    {% else %}
+      <p class="px-4 text-secondary">No device goes down.</p>
+    {% endif %}
+  </details>
+
+  <details class="imp-sec">
+    <summary>Running without backup <span class="badge {% if power.lost_redundancy or power.children_lost_redundancy %}text-bg-orange{% else %}text-bg-secondary{% endif %} ms-2">{{ power.lost_redundancy|length }}</span>{% if power.children_lost_redundancy %} <span class="text-secondary fw-normal">+ {{ power.children_lost_redundancy|length }} blade{{ power.children_lost_redundancy|length|pluralize }}</span>{% endif %}</summary>
+    {% if power.lost_redundancy|length > 10 %}
+      {% regroup power.lost_redundancy by rack as racks %}
+      {% for rack in racks %}
+        <details class="imp-rack ms-3">
+          <summary>{{ rack.grouper|default:"No rack" }} <span class="text-secondary fw-normal ms-2">{{ rack.list|length }} device{{ rack.list|length|pluralize }}</span></summary>
+          {% include 'netbox_impact_simulation/inc/equipment.html' with rows=rack.list show_feeds=True only %}
+        </details>
+      {% endfor %}
+      {% if power.children_lost_redundancy %}
+        <details class="imp-rack ms-3">
+          <summary>Blades, through their chassis <span class="text-secondary fw-normal ms-2">{{ power.children_lost_redundancy|length }}</span></summary>
+          {% include 'netbox_impact_simulation/inc/equipment.html' with children=power.children_lost_redundancy only %}
+        </details>
+      {% endif %}
+    {% elif power.lost_redundancy or power.children_lost_redundancy %}
+      {% include 'netbox_impact_simulation/inc/equipment.html' with rows=power.lost_redundancy children=power.children_lost_redundancy show_feeds=True only %}
+    {% else %}
+      <p class="px-4 text-secondary">No device loses a power feed and keeps running.</p>
+    {% endif %}
+  </details>
+
+  <details class="imp-sec">
+    <summary>Load on the surviving side <span class="badge {% if power.warnings %}text-bg-red{% elif power.unchecked_loads %}text-bg-orange{% elif power.loads %}text-bg-green{% else %}text-bg-secondary{% endif %} ms-2">{% if power.warnings %}{{ power.worst_load.after_percent|floatformat:0 }}%{% elif power.unchecked_loads %}Not checked{% elif power.loads %}OK{% else %}No change{% endif %}</span></summary>
+    {% if power.loads %}
+      <div class="table-responsive"><table class="table table-hover card-table">
+        <thead><tr><th>Device</th><th class="text-end">Before</th><th class="text-end">After</th><th class="w-50">Share of the capacity</th></tr></thead>
+        <tbody>
+          {% for row in power.loads %}
+            <tr>
+              <td>{{ row.device|linkify }}</td>
+              <td class="text-end">{{ row.before_kw|floatformat:2 }} kW</td>
+              <td class="text-end fw-bold">{{ row.after_kw|floatformat:2 }} kW</td>
+              <td>
+                {% if row.capacity_kw %}
+                  <div class="d-flex align-items-center">
+                    <div class="progress flex-fill me-2" role="img" aria-label="{{ row.before_percent|floatformat:0 }}% before, {{ row.after_percent|floatformat:0 }}% after">
+                      <div class="progress-bar bg-blue" style="width: {{ row.bar_before }}%"></div>
+                      <div class="progress-bar {% if row.is_warning %}bg-red{% else %}bg-orange{% endif %}" style="width: {{ row.bar_added }}%"></div>
+                    </div>
+                    <span class="text-nowrap {% if row.is_warning %}imp-bad fw-bold{% endif %}">{% if row.is_warning %}<i class="mdi mdi-alert" aria-hidden="true"></i> {% endif %}{{ row.after_percent|floatformat:0 }}% of {{ row.capacity_kw|floatformat }} kW</span>
+                  </div>
+                {% else %}<span class="text-secondary">Capacity not set</span>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      <p class="px-4 pt-3 text-secondary"><i class="imp-key bg-blue"></i>before the failure <i class="imp-key bg-orange ms-3"></i>added by the failure <i class="imp-key bg-red ms-3"></i>added, and above the safe load{% if power.without_draw %}<br>{{ power.without_draw }} powered device{{ power.without_draw|pluralize }} in NetBox {{ power.without_draw|pluralize:"has,have" }} no power draw value and count{{ power.without_draw|pluralize:"s," }} as 0 W.{% endif %}</p>
+    {% else %}
+      <p class="px-4 text-secondary">No UPS or PDU has to carry more than before.</p>
+    {% endif %}
+  </details>
+  {% endif %}
+
+  <details class="imp-sec"{% if not power.is_equipment_affected %} open{% endif %}>
+    <summary>Network links down <span class="badge {% if network.links_down %}text-bg-red{% else %}text-bg-secondary{% endif %} ms-2">{{ network.links_down|length }}</span></summary>
+    {% if network.is_empty %}
+      <p class="px-4 text-secondary">No link goes down: NetBox has no complete data link that ends on, or passes through, a device that is out of service. A link whose cables are not documented in NetBox cannot be shown.</p>
+    {% endif %}
+    {% include 'netbox_impact_simulation/inc/links.html' with title="No link left" rows=network.isolated color="red" only %}
+    {% include 'netbox_impact_simulation/inc/links.html' with title="Fewer links" rows=network.reduced color="orange" only %}
+    {% if network.links_down %}
+      <h3 class="px-4 pt-3 mb-0">Links down</h3>
+      <div class="table-responsive"><table class="table table-hover card-table">
+        <thead><tr><th>From</th><th>To</th><th>Out of service</th></tr></thead>
+        <tbody>
+          {% for row in network.links_down %}
+            <tr>
+              <td>{{ row.near.device|linkify }} {{ row.near|linkify }}{% if row.through %}<div class="text-secondary small">Through {% for device in row.through %}{{ device|linkify }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}</td>
+              <td>{% if row.far %}{{ row.far.device|linkify }} {{ row.far|linkify }}{% else %}Outside the site, or not an interface{% endif %}</td>
+              <td>{% for device in row.causes %}{{ device|linkify }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      <p class="px-4 pt-3 text-secondary">Counts direct links only. A device that keeps a link can still lose its way to the rest of the network.</p>
+    {% endif %}
+    {% if network.open_paths %}
+      <h3 class="px-4 pt-3 mb-0">Incomplete cabling <span class="badge text-bg-secondary ms-2">{{ network.open_paths|length }}</span></h3>
+      <div class="table-responsive"><table class="table table-hover card-table">
+        <thead><tr><th>Device and port</th><th>Cabled up to</th></tr></thead>
+        <tbody>
+          {% for row in network.open_paths %}
+            <tr>
+              <td>{{ row.interface.device|linkify }} {{ row.interface|linkify }}</td>
+              <td>{% for device in row.through %}{{ device|linkify }}{% if not forloop.last %}, {% endif %}{% empty %}{{ ''|placeholder }}{% endfor %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      <p class="px-4 pt-3 text-secondary">These ports are cabled, but in NetBox the cables do not reach another interface, so they are not counted as links.</p>
+    {% endif %}
+  </details>
+</div>

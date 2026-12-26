@@ -73,7 +73,11 @@ def _load_power(inactive: frozenset[int]) -> PowerTopology:
                 device_id=device_id,
                 draw_w=maximum if allocated is None else allocated,
                 outlet_ids=tuple(object_id for ct, object_id in far_end if ct == outlet_type),
-                has_feed=any(ct == feed_type and pk in active_feeds for ct, pk in far_end),
+                feed_ids=tuple(
+                    object_id
+                    for ct, object_id in far_end
+                    if ct == feed_type and object_id in active_feeds
+                ),
             )
         )
 

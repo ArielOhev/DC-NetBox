@@ -1,0 +1,44 @@
+<style>
+  /* Only NetBox theme colors, so that dark mode works without extra rules. */
+  .imp { --imp-on: var(--tblr-green); --imp-off: var(--tblr-gray-400); --imp-bad: var(--tblr-red); --imp-risk: var(--tblr-orange); }
+  .imp-sum { border-left: 5px solid var(--tblr-green); }
+  .imp-sum.bad { border-left-color: var(--imp-bad); }
+  .imp-sum.risk { border-left-color: var(--imp-risk); }
+  .imp-head { font-size: 1.35rem; font-weight: 600; }
+  .imp-scroll { overflow-x: auto; }
+  .imp-dia { min-width: 60rem; }
+  .imp-src { display: flex; align-items: flex-start; }
+  .imp-src.bottom { align-items: flex-end; }
+  .imp-node { width: 14rem; min-height: 3.7rem; padding: .45rem .9rem; border: 1.5px solid var(--tblr-border-color); border-radius: 9px; background: var(--tblr-bg-surface); }
+  .imp-node b, .imp-node small { display: block; }
+  .imp-node.failed { background: var(--imp-bad); border-color: var(--imp-bad); }
+  .imp-node.failed, .imp-node.failed a, .imp-node.failed small { color: #fff !important; }
+  .imp-node.off { background: var(--tblr-bg-surface-secondary); }
+  .imp-h { flex: none; width: 2.75rem; height: 4px; margin: 1.75rem 0; }
+  .imp-v { width: 4px; height: 1.1rem; margin: 0 auto; }
+  .imp-h.on, .imp-v.on { background: var(--imp-on); }
+  .imp-v.off { background: repeating-linear-gradient(var(--imp-off) 0 5px, transparent 5px 9px); }
+  .imp-h.off { background: repeating-linear-gradient(90deg, var(--imp-off) 0 6px, transparent 6px 11px); }
+  .imp-bar { display: flex; justify-content: space-between; align-items: center; min-height: 2rem; padding: 0 .9rem; border-radius: 7px; font-weight: 600; }
+  .imp-bar.on { background: color-mix(in srgb, var(--imp-on) 82%, black); color: #fff; }
+  .imp-bar.failed { background: var(--imp-bad); color: #fff; }
+  .imp-bar.on a, .imp-bar.failed a { color: #fff; }
+  .imp-bar.off { background: color-mix(in srgb, var(--imp-off) 32%, var(--tblr-bg-surface)); }
+  .imp-bar.over, .imp-node.over { border: 2px solid var(--imp-bad); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--imp-bad) 14%, var(--tblr-bg-surface)) 0 9px, color-mix(in srgb, var(--imp-bad) 24%, var(--tblr-bg-surface)) 9px 18px); }
+  .imp-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 7px; }
+  .imp-cell { display: flex; flex-direction: column; }
+  .imp-box { flex: 1; width: 100%; min-height: 6.6rem; padding: .5rem .15rem; border: 1.5px solid var(--tblr-border-color); border-top-width: 6px; border-radius: 7px; background: var(--tblr-bg-surface); color: inherit; font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .25rem; overflow-wrap: anywhere; }
+  .imp-box.risk { border-color: var(--imp-risk); background: color-mix(in srgb, var(--imp-risk) 7%, var(--tblr-bg-surface)); }
+  .imp-box.down { border-color: var(--imp-bad); background: color-mix(in srgb, var(--imp-bad) 7%, var(--tblr-bg-surface)); }
+  .imp-box:hover, .imp-box:focus-visible, .imp-box[aria-expanded="true"] { outline: 3px solid var(--tblr-primary); outline-offset: 1px; }
+  .imp-box small { line-height: 1.25; }
+  .imp-warn { color: color-mix(in srgb, var(--imp-risk) 78%, var(--tblr-body-color)); }
+  .imp-bad { color: color-mix(in srgb, var(--imp-bad) 80%, var(--tblr-body-color)); }
+  .imp-pill { padding: 0 .4rem; border-radius: 10px; background: var(--imp-bad); color: #fff; font-size: .75rem; font-weight: 600; }
+  .imp-pill.short { white-space: nowrap; }
+  .imp-key { display: inline-block; width: .8rem; height: .8rem; margin-right: .35rem; border-radius: 3px; vertical-align: -1px; }
+  .imp details.imp-sec + details.imp-sec { border-top: 1px solid var(--tblr-border-color); }
+  .imp summary { cursor: pointer; font-weight: 600; }
+  .imp details.imp-sec > summary { padding: .8rem 1.25rem; }
+  .imp details.imp-rack > summary { padding: .45rem 1.25rem; }
+</style>

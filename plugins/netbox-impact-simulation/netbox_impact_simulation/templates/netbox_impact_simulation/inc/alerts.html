@@ -1,0 +1,13 @@
+{% load helpers %}
+{% if power.hidden %}
+  <div class="alert alert-warning"><div>{{ power.hidden }} more affected device{{ power.hidden|pluralize }} not shown, because you do not have permission to view {{ power.hidden|pluralize:"it,them" }}.</div></div>
+{% endif %}
+{% if network.hidden_links or network.hidden_devices or network.hidden_open_paths %}
+  <div class="alert alert-warning"><div>Not shown, because you do not have permission to view everything on them: {{ network.hidden_links }} fallen link{{ network.hidden_links|pluralize }}, {{ network.hidden_devices }} affected device{{ network.hidden_devices|pluralize }}, {{ network.hidden_open_paths }} incomplete path{{ network.hidden_open_paths|pluralize }}.</div></div>
+{% endif %}
+{% if power.failed_without_feed %}
+  <div class="alert alert-warning"><div>No active power feed was found for {% for device in power.failed_without_feed %}{{ device|linkify }}{% if not forloop.last %}, {% endif %}{% endfor %} before the failure, so what depends on {{ power.failed_without_feed|pluralize:"it,them" }} is unknown. Check the cables, the outlets and the status of the power feed.</div></div>
+{% endif %}
+{% if power.unchecked_loads %}
+  <div class="alert alert-warning"><div>{{ power.unchecked_loads }} surviving load{{ power.unchecked_loads|pluralize }} could not be checked: no capacity set, or no permission to view.</div></div>
+{% endif %}

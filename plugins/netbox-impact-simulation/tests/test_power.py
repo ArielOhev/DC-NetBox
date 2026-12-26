@@ -44,7 +44,13 @@ class Site:
                 self.outlets.append(Outlet(len(self.outlets) + 1, parent, inlet.id))
                 outlet_ids = (len(self.outlets),)
             self.inlets.append(
-                Inlet(len(self.inlets) + 1, self.id(name), draw, outlet_ids, source == "feed")
+                Inlet(
+                    len(self.inlets) + 1,
+                    self.id(name),
+                    draw,
+                    outlet_ids,
+                    (self.id(name),) if source == "feed" else (),
+                )
             )
 
     def fail(self, *names: str) -> Impact:
@@ -184,7 +190,7 @@ class PowerImpactTest(unittest.TestCase):
 
     def test_inlet_on_two_outlets(self) -> None:
         """One outlet of the two belongs to a device without power ports: no crash, no power."""
-        inlets = [Inlet(1, 1, has_feed=True), Inlet(2, 3, 50, (1, 2))]
+        inlets = [Inlet(1, 1, feed_ids=(1,)), Inlet(2, 3, 50, (1, 2))]
         outlets = [Outlet(1, 1, 1), Outlet(2, 2)]
         impact = simulate(Topology(PowerTopology(inlets, outlets, {})), [1])
         self.assertEqual(impact.power.down, {3})
