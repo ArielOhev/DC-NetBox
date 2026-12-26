@@ -26,6 +26,9 @@ All changes are worked out and checked before the first one is written, so a
 sheet that cannot be applied leaves NetBox as it was. Cables that swap outlets
 with each other are refused: move one of them to a free outlet first.
 
+To undo a move, run it again with the previous version of the sheet:
+--inventory takes the path of another copy of it.
+
 Usage (from the repo root, with the venv active):
     python scripts/create_server_power_cables.py
     python scripts/create_server_power_cables.py --move A01-left-PDU --dry-run
@@ -243,14 +246,19 @@ def main() -> None:
     parser.add_argument(
         "--move", action="append", default=[], metavar="PDU", help="move cables on this PDU"
     )
+    parser.add_argument(
+        "--inventory", type=Path, default=INVENTORY_XLSX, help="read another copy of the sheet"
+    )
     parser.add_argument("--dry-run", action="store_true", help="show changes, write nothing")
     args = parser.parse_args()
+    if not args.inventory.is_file():
+        fail(f"--inventory: no such file: {args.inventory}")
 
     nb = connect()
     if args.dry_run:
         print("Dry run: nothing is written to NetBox.")
 
-    rows = read_inventory_rows(INVENTORY_XLSX)
+    rows = read_inventory_rows(args.inventory)
     racks = {clean_rack_name(row["Rack Name"]) for row in rows}
     pdus = {f"{rack}-{side}-PDU" for rack in racks for side in ("left", "right")}
     if unknown := sorted(set(args.move) - pdus):
