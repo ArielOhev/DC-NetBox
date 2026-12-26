@@ -1,0 +1,90 @@
+/* Pictures of the device types in the editor of netbox-rack-design 1.2.2.
+
+   rack_images.py sets --rack-image on every tile whose model has a picture. Without it
+   each rule falls back to what the editor draws itself. The state of a tile is a colour
+   over the picture, so added, moved and removed devices stay easy to tell apart. The
+   other marks of the editor (outlines, corners, crosses) are not touched.
+
+   "!important" is needed because the editor uses it for the same properties. With the
+   power heatmap on, none of this applies. */
+#rd-editor.rack-images .nbx-rd-rack-block:not(.nbx-rd-heatmap) .nbx-rd-rack
+  > .grid-stack-item:not(.nbx-rd-displaced) {
+  --hatch: repeating-linear-gradient(45deg, #f7f7f7 0, #f7f7f7 12.5px, #ffc0c0 12.5px, #ffc0c0 25px);
+
+  > .grid-stack-item-content {
+    background-position: center !important;
+    background-repeat: no-repeat !important;
+    background-size: cover !important;
+  }
+
+  /* The colour of the role stays visible as a frame. */
+  &.nbx-rd-state-existing:not(.nbx-rd-opposite) > .grid-stack-item-content {
+    background-clip: content-box, border-box;
+    background-image: var(--rack-image, none), none;
+    background-origin: content-box;
+    padding: 1px 4px;
+  }
+
+  &.nbx-rd-opposite > .grid-stack-item-content {
+    background-image: var(--rack-image, var(--hatch)) !important;
+  }
+
+  &.nbx-rd-state-add > .grid-stack-item-content {
+    --tint: rgba(var(--tblr-success-rgb), 0.35);
+    border-width: 2px !important;
+  }
+
+  &.nbx-rd-state-move_in > .grid-stack-item-content {
+    --tint: rgba(var(--tblr-cyan-rgb), 0.35);
+    border-width: 2px !important;
+  }
+
+  &.nbx-rd-state-remove > .grid-stack-item-content {
+    --tint: rgba(var(--tblr-danger-rgb), 0.45);
+    border-width: 2px !important;
+  }
+
+  &:is(.nbx-rd-state-add, .nbx-rd-state-move_in, .nbx-rd-state-remove)
+    > .grid-stack-item-content {
+    background-image: linear-gradient(var(--tint), var(--tint)), var(--rack-image, none) !important;
+  }
+
+  &.nbx-rd-opposite:is(.nbx-rd-state-add, .nbx-rd-state-move_in, .nbx-rd-state-remove)
+    > .grid-stack-item-content {
+    background-image: linear-gradient(var(--tint), var(--tint)),
+      var(--rack-image, var(--hatch)) !important;
+  }
+
+  &.nbx-rd-opposite.nbx-rd-opposite-conflict > .grid-stack-item-content {
+    --tint: rgba(var(--tblr-danger-rgb), 0.55);
+    background-image: linear-gradient(var(--tint), var(--tint)),
+      var(--rack-image, var(--hatch)) !important;
+  }
+
+  /* The place that a moved device leaves: a faded picture under the dashed cross. */
+  &.nbx-rd-state-move_out_ghost:not(.nbx-rd-opposite) > .grid-stack-item-content {
+    --fade: color-mix(in srgb, var(--tblr-bg-surface, #fff) 65%, transparent);
+    background-image: linear-gradient(var(--fade), var(--fade)), var(--rack-image) !important;
+  }
+
+  /* The name on a dark strip, as in the rack view of NetBox. Without a picture the first
+     two lines have no value, and the name looks as before. */
+  .nbx-rd-label,
+  .nbx-rd-name-display {
+    background-image: linear-gradient(rgb(0 0 0 / 70%), rgb(0 0 0 / 70%)), var(--rack-image);
+    background-size: auto, 0 0;
+    color: var(--rack-image-text);
+    border-radius: 3px;
+    padding: 0 0.35rem;
+  }
+}
+
+/* The catalog: the front of the model under its name, in the proportions of the rack.
+   Without a picture the size has no value either, so the row keeps its height. */
+#rd-editor.rack-images .nbx-rd-drawer .nbx-rd-palette-item > .grid-stack-item-content::after {
+  align-self: flex-start;
+  aspect-ratio: 10 / var(--rack-image-units);
+  background: var(--rack-image) center / cover no-repeat;
+  content: "";
+  height: min(22px * var(--rack-image-units), 80px);
+}

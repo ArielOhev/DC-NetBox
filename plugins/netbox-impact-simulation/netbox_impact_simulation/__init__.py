@@ -5,7 +5,7 @@ Strictly read-only: it has no models, no migrations and no write views.
 
 from netbox.plugins import PluginConfig
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 class ImpactSimulationConfig(PluginConfig):
@@ -18,6 +18,7 @@ class ImpactSimulationConfig(PluginConfig):
     base_url = "impact-simulation"
     min_version = "4.7.0"
     max_version = "4.7.99"
+    template_extensions = "rack_images.template_extensions"
     default_settings = {  # noqa: RUF012 - PluginConfig defines it as a plain class attribute
         # Capacity in kW by device type slug. None leaves a type out of the load
         # table; a type that is missing here is listed without a capacity.
