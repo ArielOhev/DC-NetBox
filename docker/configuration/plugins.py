@@ -8,6 +8,8 @@ PLUGINS = [
     "netbox_topology_views",
     "netbox_diode_plugin",
     "netbox_floorplan",
+    # Our own plugin, see plugins/netbox-impact-simulation/.
+    "netbox_impact_simulation",
 ]
 
 PLUGINS_CONFIG = {
@@ -18,6 +20,17 @@ PLUGINS_CONFIG = {
         # Let a user (or scripts/configure_topology_views.py) save node positions.
         "allow_coordinates_saving": True,
         "always_save_coordinates": True,
+    },
+    "netbox_impact_simulation": {
+        # Capacity in kW by device type slug, same values as
+        # scripts/rack_utilization_alert.py. None = not in the load table.
+        "capacity_kw": {
+            "apc-galaxy-vl-200kva": 200,
+            "apc-ap8886": 22,
+            "apc-ap8959eu3": 22,
+            "starline-track-busway-400a": None,
+        },
+        "warning_percent": 80,
     },
     "netbox_diode_plugin": {
         # Where the Diode server (its own Compose stack, see docker/diode.sh)

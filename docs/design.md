@@ -85,6 +85,28 @@ graph LR
 - **2N capacity & threshold:** single-PDU reference capacity is `22.00 kW`, with an 80% overload threshold of `17.60 kW`. `NO REDUNDANCY` is flagged when fewer than two PDUs are present on a rack, and `OVERLOAD (>80%)` sets a non-zero exit code (`--strict` also fails on `NO REDUNDANCY`).
 - **Dynamic hierarchy & power path tracing:** the script climbs each rack's real `Location` chain (row, pod, room, with `N/A` fallback) and Site, traces power paths up to the connected UPS (showing a partial chain, or an empty value, when unconnected), and writes the full report to `--csv`.
 
+### Simulate Impact (`plugins/netbox-impact-simulation`)
+
+Our own small NetBox plugin. It adds a **Simulate Impact** tab to the page of every device with power outlets (UPS, busway, rack PDU) and shows what happens if that device fails. More failed devices can be added to the same simulation, e.g. `UPS-A` and `B05-right-PDU`.
+
+| Shown | Meaning |
+| :--- | :--- |
+| Down | Equipment that lost every power feed |
+| Lost redundancy | Equipment that lost a feed and still runs, with the PDU that still feeds it |
+| Load on the surviving side | kW before and after for each UPS and rack PDU that takes over load, with a warning above 80% |
+| Failed power path | The failed devices, and the busway and PDUs that lost power with them |
+
+- **Read-only.** No models, no migrations, no writes. See [SECURITY.md](SECURITY.md) for permissions.
+- **A plugin, not a Custom Script:** Custom Scripts are deprecated in NetBox 4.7.
+- **Follows the cables, not the names.** Power is followed from the building feeds down through ports, cables and the `power_port` of each outlet. A PDU that is cabled straight to a building feed is not affected by a UPS failure, whatever it is called.
+- **Load:** the sum of `allocated_draw` (or `maximum_draw`) of the equipment. When one power supply loses its feed, its share moves to the others. The draw on the UPS `Input` is a rating and is not counted.
+- **Capacity** comes from `PLUGINS_CONFIG` in `docker/configuration/plugins.py`, by device type: UPS 200 kW, rack PDU 22 kW.
+- **Blades** follow their chassis and are counted separately. Passive gear without power ports is never reported.
+- **Layers:** the calculation (`impact/`) does not import Django or NetBox. `engine.py` takes the failed devices and runs one module per layer; `power.py` is the first. Its `out_of_service` result is where a network layer starts.
+- **Speed:** the number of database queries is fixed, however many devices there are.
+
+`./scripts/verify.sh` runs the tests of the calculation and compares the live NetBox with the results expected from this design. The tests of the page need a NetBox with permission to create a test database: `manage.py test netbox_impact_simulation`.
+
 ### Quantities
 
 | Component | Qty | Split |
@@ -254,4 +276,4 @@ Screenshots, SVG architecture & 2N power-chain diagrams, automated Topology View
 | :--- | :--- | :--- |
 | **Topology View** | Yes, in Stage 4 | Visualizes the UPS→Busway→PDU→device power chain (every hop a real Cable) and ToR↔Core cabling. |
 | **NetBox Diode** | Yes, in Stage 6 | Native NetBox discovery; no second scanning tool to run. |
-
+| **Impact Simulation** (our own) | Yes, after Stage 7 | Shows what fails with a UPS, busway or rack PDU. See [section 4](#simulate-impact-pluginsnetbox-impact-simulation). |

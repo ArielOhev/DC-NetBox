@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netbox-impact-simulation"
+version = "0.1.0"
+description = "Read-only NetBox tab that shows what fails when a UPS, busway or rack PDU fails"
+requires-python = ">=3.12"
+
+[tool.setuptools.packages.find]
+include = ["netbox_impact_simulation*"]
+
+[tool.setuptools.package-data]
+netbox_impact_simulation = ["templates/**/*.html"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "RUF"]
