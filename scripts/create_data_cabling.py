@@ -6,6 +6,9 @@ identified by its two ends, in either direction. Existing objects are only
 updated when they differ, and nothing is ever deleted: a data cable that is in
 NetBox but not in the file is only reported.
 
+Every port in the file is looked up and checked before the first write, also
+with --dry-run, so a wrong row changes nothing.
+
 Usage (from the repo root, with the venv active):
     python scripts/create_data_cabling.py --dry-run   # show what would change
     python scripts/create_data_cabling.py
@@ -43,6 +46,13 @@ ENDPOINTS = {
     "interface": "interfaces",
     "frontport": "front_ports",
     "rearport": "rear_ports",
+}
+
+# The same for the port templates of a device type.
+TEMPLATES = {
+    "interface": "interface_templates",
+    "frontport": "front_port_templates",
+    "rearport": "rear_port_templates",
 }
 
 
@@ -154,13 +164,42 @@ def find(endpoint: Any, kind: str, **lookup: str) -> Record:
     return record
 
 
-def ensure_z01(nb: pynetbox.api, dry_run: bool) -> None:
-    """Create or reconcile the location, the rack and its devices."""
+class Z01(NamedTuple):
+    """The content of Z01.yml, with the objects that it refers to."""
+
+    spec: dict[str, Any]
+    parent: Record
+    rack_type: Record
+    # Device name -> its type and its role.
+    device_types: dict[str, Record]
+    roles: dict[str, Record]
+
+
+def read_z01(nb: pynetbox.api) -> Z01:
+    """Read Z01.yml and find everything that has to be in NetBox already."""
     spec = yaml.safe_load(Z01_FILE.read_text(encoding="utf-8"))
+    devices = spec["devices"]
+    return Z01(
+        spec,
+        find(nb.dcim.locations, "Location", slug=spec["location"]["parent"]),
+        find(nb.dcim.rack_types, "RackType", slug=spec["rack"]["rack_type"]),
+        {
+            device["name"]: find(nb.dcim.device_types, "DeviceType", slug=device["device_type"])
+            for device in devices
+        },
+        {
+            device["name"]: find(nb.dcim.device_roles, "DeviceRole", slug=device["role"])
+            for device in devices
+        },
+    )
+
+
+def ensure_z01(nb: pynetbox.api, z01: Z01, dry_run: bool) -> None:
+    """Create or reconcile the location, the rack and its devices."""
+    spec, parent, rack_type = z01.spec, z01.parent, z01.rack_type
     counters = Counters()
 
     location_spec = spec["location"]
-    parent = find(nb.dcim.locations, "Location", slug=location_spec["parent"])
     site_id = parent.site.id
     location = ensure(
         nb.dcim.locations,
@@ -171,7 +210,6 @@ def ensure_z01(nb: pynetbox.api, dry_run: bool) -> None:
     )
 
     rack_spec = spec["rack"]
-    rack_type = find(nb.dcim.rack_types, "RackType", slug=rack_spec["rack_type"])
     rack = ensure(
         nb.dcim.racks,
         {"name": rack_spec["name"], "site_id": site_id},
@@ -186,8 +224,8 @@ def ensure_z01(nb: pynetbox.api, dry_run: bool) -> None:
     )
 
     for device_spec in spec["devices"]:
-        device_type = find(nb.dcim.device_types, "DeviceType", slug=device_spec["device_type"])
-        role = find(nb.dcim.device_roles, "DeviceRole", slug=device_spec["role"])
+        device_type = z01.device_types[device_spec["name"]]
+        role = z01.roles[device_spec["name"]]
         ensure(
             nb.dcim.devices,
             {"name": device_spec["name"], "site_id": site_id},
@@ -279,19 +317,60 @@ def port_id(nb: pynetbox.api, port: Port) -> int:
     return record.id
 
 
-def ensure_cables(nb: pynetbox.api, dry_run: bool) -> None:
-    """Create or reconcile the cables of the CSV."""
+class CablePlan(NamedTuple):
+    """The cables of the file and of NetBox, after all checks have passed."""
+
+    wanted: list[Cable]
+    # The ends of a cable -> the cable as it is in NetBox now.
+    existing: dict[frozenset[Port], tuple[Cable, Record]]
+
+
+def plan_cables(nb: pynetbox.api, z01: Z01) -> CablePlan:
+    """Check that every new cable can be created, and list all problems at once.
+
+    A port has to exist and be free. The ports of a Z01 device that is not in
+    NetBox yet are checked against the port templates of its device type.
+    """
     wanted = read_cables()
     existing = {cable.ends: (cable, record) for cable, record in netbox_cables(nb)}
-    used = {port: cable for cable, _ in existing.values() for port in (cable.a, cable.b)}
-    counters = Counters()
+    ports = [port for cable in wanted if cable.ends not in existing for port in (cable.a, cable.b)]
 
-    # Check everything before the first change.
-    for cable in wanted:
-        for port in (cable.a, cable.b):
-            if cable.ends not in existing and port in used:
-                other = used[port]
-                fail(f"{port} is already cabled in NetBox: {other.a} <-> {other.b}")
+    names = sorted({port.device for port in ports})
+    in_netbox = {device.name for device in nb.dcim.devices.filter(name=names)} if names else set()
+    # Port name -> True when it is free, for each device and port type in use.
+    found: dict[tuple[str, str], dict[str, bool]] = {}
+    to_be_created = 0
+    problems = []
+    for port in ports:
+        key = (port.device, port.type)
+        if key not in found:
+            if port.device in in_netbox:
+                records = getattr(nb.dcim, ENDPOINTS[port.type]).filter(device=port.device)
+                found[key] = {r.name: r.cable is None and not r.mark_connected for r in records}
+            elif port.device in z01.device_types:
+                templates = getattr(nb.dcim, TEMPLATES[port.type])
+                type_id = z01.device_types[port.device].id
+                found[key] = {t.name: True for t in templates.filter(device_type_id=type_id)}
+            else:
+                found[key] = {}
+        free = found[key].get(port.name)
+        if free is None:
+            problems.append(f"{port} ({port.type}) not found in NetBox")
+        elif not free:
+            problems.append(f"{port} ({port.type}) is already in use in NetBox")
+        elif port.device not in in_netbox:
+            to_be_created += 1
+    if problems:
+        fail("nothing was changed:\n       " + "\n       ".join(problems))
+    if to_be_created:
+        print(f"  {to_be_created} ports of the new Z01 devices will be created with them")
+    return CablePlan(wanted, existing)
+
+
+def ensure_cables(nb: pynetbox.api, plan: CablePlan, dry_run: bool) -> None:
+    """Create or reconcile the cables of the CSV."""
+    wanted, existing = plan.wanted, dict(plan.existing)
+    counters = Counters()
 
     for cable in wanted:
         fields = {"type": cable.type, "color": cable.color, "status": cable.status}
@@ -338,8 +417,10 @@ def main() -> None:
             return
         if args.dry_run:
             print("Dry run: nothing is written to NetBox.")
-        ensure_z01(nb, args.dry_run)
-        ensure_cables(nb, args.dry_run)
+        z01 = read_z01(nb)
+        plan = plan_cables(nb, z01)
+        ensure_z01(nb, z01, args.dry_run)
+        ensure_cables(nb, plan, args.dry_run)
     except pynetbox.RequestError as exc:
         fail(f"NetBox API error: {exc}")
 

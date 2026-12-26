@@ -233,6 +233,7 @@ Known gaps, left open on purpose:
 - MAC addresses and management IPs for Blades, Blade Chassis and KVM Console/Switch, deferred to be handled separately.
 - Two DeviceTypes (`UCSB-5108-AC2`, `UCSB-B200-M5`) still missing a final weight value.
 - A handful of DeviceTypes still missing or have mismatched catalog images.
+- The two HDF panels in `Z01` have no serial number, and their DeviceType has no weight: no datasheet for this panel was found, and no value was made up. Until then `report_data_quality.yml` lists both panels and `report_rack_weight.yml` flags `Z01`.
 
 </details>
 

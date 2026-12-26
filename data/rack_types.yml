@@ -1,5 +1,6 @@
 # Stage 3: which RackType (from data/device-types/rack-types/) each of the
-# 16 Stage 2 racks gets. Read by scripts/assign_rack_types.py.
+# 16 Stage 2 racks gets, plus Z01 (the HDF rack, data/Inventory/Z01.yml).
+# Read by scripts/assign_rack_types.py.
 #
 # Ariel's rule (2026-12-12): every rack is AR3350 except four, which are the
 # shallower AR3150.
@@ -9,3 +10,4 @@ rack_type_overrides:
   A08: apc-ar3150
   B04: apc-ar3150
   B08: apc-ar3150
+  Z01: apc-ar3150
