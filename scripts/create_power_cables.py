@@ -1,37 +1,52 @@
 #!/usr/bin/env python3
 """Stage 4: cable the real Cable links in the power chain, per
-docs/design.md section 4 (UPS -> Busway -> Rack PDU -> server).
+docs/design.md section 4 (building feed -> UPS -> Busway -> Rack PDU).
 
 Creates, idempotently:
 
+- 2 cables, building feed <-> its side's UPS's "Input" power-port
+  (Power-To-UPS-A <-> UPS-A, Power-To-UPS-B <-> UPS-B).
 - 2 cables, UPS's "Output" power-outlet <-> its side's Busway's "Input"
   power-port (UPS-A <-> Busway-A, UPS-B <-> Busway-B).
-- 32 cables, one per rack per side: that rack's tap-off PowerOutlet on
-  the feeding Busway (Busway-A's "<rack>-L", Busway-B's "<rack>-R",
+- 4 cables, one per PDU of the racks in DIRECT_FEED_RACKS (A01 and A02):
+  the rack's own building feed ("<rack>-L" on Power-A, "<rack>-R" on
+  Power-B) <-> the PDU's power port. These PDUs do not use the busway.
+- 28 cables, one per side for each of the other 14 racks: that rack's
+  tap-off PowerOutlet on the feeding Busway (Busway-A's "<rack>-L", Busway-B's "<rack>-R",
   created by scripts/create_power_infrastructure.py) <-> the matching
   "<rack>-<left/right>-PDU"'s power port (looked up by querying the
   PDU's own power-ports, not hardcoded, since AP8886's single port isn't
   named "Input"/"Output").
 
-PDU -> server cabling is a later step, once Stage 4 inventory decides
-server power-port assignments.
+A cable that is already there is left alone. A PDU or UPS that is cabled to
+something else is reported, not moved.
+
+PDU -> server cabling is scripts/create_server_power_cables.py.
 
 Usage (from the repo root, with the venv active):
+    python scripts/create_power_cables.py --dry-run
     python scripts/create_power_cables.py
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 from pathlib import Path
 
 import pynetbox
+from create_power_infrastructure import (
+    BUILDING_PANELS,
+    DIRECT_FEED_RACKS,
+    RACK_NAMES,
+    SIDE_LETTERS,
+    SIDE_PDUS,
+)
 from dotenv import load_dotenv
 from pynetbox.core.response import Record
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-RACK_NAMES = [f"{row}{n:02d}" for row in ("A", "B") for n in range(1, 9)]
 
 
 class Counters:
@@ -98,12 +113,20 @@ def power_port(nb: pynetbox.api, device: Record, name: str | None = None) -> Rec
     return ports[0]
 
 
+def power_feed(nb: pynetbox.api, panel_name: str, name: str) -> Record:
+    """Get a building panel's PowerFeed by name, or fail."""
+    panel = nb.dcim.power_panels.get(name=panel_name)
+    feed = panel and nb.dcim.power_feeds.get(power_panel_id=panel.id, name=name)
+    if feed is None:
+        fail(f"feed {panel_name}/{name} not found - run create_power_infrastructure.py first")
+    return feed
+
+
 def endpoint_label(side: Record) -> str:
     """Describe a termination endpoint for logging: a Device-owned
-    component is "<device>/<name>"; anything without a Device is just its
-    own name."""
-    device = getattr(side, "device", None)
-    return f"{device.name}/{side.name}" if device is not None else side.name
+    component is "<device>/<name>", a PowerFeed is "<panel>/<name>"."""
+    parent = getattr(side, "device", None) or side.power_panel
+    return f"{parent.name}/{side.name}"
 
 
 def ensure_cable(
@@ -113,25 +136,38 @@ def ensure_cable(
     b_side: Record,
     b_type: str,
     counters: Counters,
+    dry_run: bool,
 ) -> None:
     """Get or create the Cable between `a_side` and `b_side`, identified by
     whether `a_side` already has a Cable attached."""
     if a_side.cable is not None:
         counters.unchanged += 1
         return
-    nb.dcim.cables.create(
-        a_terminations=[{"object_type": a_type, "object_id": a_side.id}],
-        b_terminations=[{"object_type": b_type, "object_id": b_side.id}],
-        status="connected",
-    )
+    if b_side.cable is not None:
+        fail(
+            f"{endpoint_label(b_side)} should be cabled to {endpoint_label(a_side)}, but it "
+            f"already has cable #{b_side.cable.id}. Delete that cable and run this again"
+        )
+    if not dry_run:
+        nb.dcim.cables.create(
+            a_terminations=[{"object_type": a_type, "object_id": a_side.id}],
+            b_terminations=[{"object_type": b_type, "object_id": b_side.id}],
+            status="connected",
+        )
     counters.created += 1
     print(f"  created cable {endpoint_label(a_side)} <-> {endpoint_label(b_side)}")
 
 
 def main() -> None:
-    """Cable UPS<->Busway and Outlet<->PDU, idempotently."""
+    """Cable feed<->UPS<->Busway and feed or tap-off<->PDU, idempotently."""
+    parser = argparse.ArgumentParser(description="Cable the building feeds down to the rack PDUs.")
+    parser.add_argument("--dry-run", action="store_true", help="show changes, write nothing")
+    args = parser.parse_args()
+
     nb = connect()
     counters = Counters()
+    if args.dry_run:
+        print("Dry run: nothing is written to NetBox.")
 
     try:
         busways: dict[str, Record] = {}
@@ -139,8 +175,20 @@ def main() -> None:
             ups = nb.dcim.devices.get(name=f"UPS-{side}")
             busway = nb.dcim.devices.get(name=f"Busway-{side}")
             if ups is None or busway is None:
-                fail(f"UPS-{side} or Busway-{side} not found - run create_power_infrastructure.py first")
+                fail(
+                    f"UPS-{side} or Busway-{side} not found - "
+                    "run create_power_infrastructure.py first"
+                )
             busways[side] = busway
+            ensure_cable(
+                nb,
+                power_feed(nb, BUILDING_PANELS[side], f"Power-To-UPS-{side}"),
+                "dcim.powerfeed",
+                power_port(nb, ups, "Input"),
+                "dcim.powerport",
+                counters,
+                args.dry_run,
+            )
             ensure_cable(
                 nb,
                 power_outlet(nb, ups, "Output"),
@@ -148,27 +196,35 @@ def main() -> None:
                 power_port(nb, busway, "Input"),
                 "dcim.powerport",
                 counters,
+                args.dry_run,
             )
 
         # A feeds every rack's left PDU (outlet suffix "L"), B feeds right ("R")
         for rack_name in RACK_NAMES:
-            for side, letter in (("A", "L"), ("B", "R")):
-                pdu_side = "left" if letter == "L" else "right"
+            for side, letter in SIDE_LETTERS.items():
+                pdu_side = SIDE_PDUS[side]
                 busway = busways[side]
-                outlet = nb.dcim.power_outlets.get(device_id=busway.id, name=f"{rack_name}-{letter}")
+                feed_name = f"{rack_name}-{letter}"
+                outlet = nb.dcim.power_outlets.get(device_id=busway.id, name=feed_name)
                 pdu = nb.dcim.devices.get(name=f"{rack_name}-{pdu_side}-PDU")
                 if outlet is None or pdu is None:
                     fail(
-                        f"{busway.name}/{rack_name}-{letter} or {rack_name}-{pdu_side}-PDU "
+                        f"{busway.name}/{feed_name} or {rack_name}-{pdu_side}-PDU "
                         "not found - run create_power_infrastructure.py first"
                     )
+                if rack_name in DIRECT_FEED_RACKS:
+                    source = power_feed(nb, BUILDING_PANELS[side], feed_name)
+                    source_type = "dcim.powerfeed"
+                else:
+                    source, source_type = outlet, "dcim.poweroutlet"
                 ensure_cable(
                     nb,
-                    outlet,
-                    "dcim.poweroutlet",
+                    source,
+                    source_type,
                     power_port(nb, pdu),
                     "dcim.powerport",
                     counters,
+                    args.dry_run,
                 )
     except pynetbox.RequestError as exc:
         fail(f"NetBox API error: {exc}")

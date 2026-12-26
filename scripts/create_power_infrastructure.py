@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Stage 4: build the A/B power chain (UPS -> Busway -> Rack PDU), per
-docs/design.md section 4.
+"""Stage 4: build the A/B power chain (building panel -> UPS -> Busway ->
+Rack PDU), per docs/design.md section 4.
 
 A busway tap-off IS a discrete, cable-terminable connector in NetBox: it's
 modeled as a PowerOutlet directly on the Busway Device, with its
@@ -16,6 +16,10 @@ still has it.)
 
 Idempotently creates, for the whole site:
 
+- 2 building-level PowerPanels (Power-A, Power-B) at Location "DC01".
+- 6 PowerFeeds: Power-To-UPS-A and Power-To-UPS-B, and one per PDU of the
+  racks in DIRECT_FEED_RACKS (A01-L, A01-R, A02-L, A02-R), assigned to that
+  rack. NetBox shows a rack's Power Utilization only from its own feeds.
 - One DeviceRole "Power" (for UPS, Busway and Rack PDU Devices).
 - 2 UPS Devices (UPS-A, UPS-B) and 2 Busway Devices (Busway-A, Busway-B),
   all assigned to Location "Server-Room-01" with no Rack (site equipment).
@@ -32,11 +36,9 @@ Idempotently creates, for the whole site:
 Also tears down the old model if it's still there: the 32 per-rack
 PowerPanels, their 32 PowerFeeds (and the Cables terminated on them), and
 the "fed_from" CustomField definition itself. The two building-level
-panels Power-A/Power-B (BUILDING_PANEL_NAMES) and their feeds are created by
-hand in the UI and are never deleted here.
+panels in BUILDING_PANELS and their feeds are never deleted here.
 
-No Cables are created here - UPS->Busway and Outlet->PDU cabling is
-scripts/create_power_cables.py.
+No Cables are created here - scripts/create_power_cables.py does that.
 
 Usage (from the repo root, with the venv active):
     python scripts/create_power_infrastructure.py
@@ -70,10 +72,24 @@ SWITCHED_PDU_ROLE_SLUG = "pdu"
 
 RACK_NAMES = [f"{row}{n:02d}" for row in ("A", "B") for n in range(1, 9)]
 
-# Building-level main switchboards feeding UPS-A/UPS-B (docs/design.md
-# section 4). Created by hand in the NetBox UI, never by this script - listed
-# here only so the old-model teardown below leaves them alone.
-BUILDING_PANEL_NAMES = {"Power-A", "Power-B"}
+# Building-level main switchboards, one per side (docs/design.md section 4).
+# Side -> panel name. The old-model teardown below leaves them alone.
+BUILDING_PANELS = {"A": "Power-A", "B": "Power-B"}
+BUILDING_LOCATION_NAME = "DC01"
+
+# Racks whose PDUs are fed straight from the building panels, not from the
+# busways, so that their rack pages show the real Power Utilization.
+DIRECT_FEED_RACKS = ("A01", "A02")
+
+# Side -> suffix of a rack's feeds and tap-offs, and the PDU that it feeds
+SIDE_LETTERS = {"A": "L", "B": "R"}
+SIDE_PDUS = {"A": "left", "B": "right"}
+
+# 40% keeps half of the usual 80% free for the other side (2N).
+DIRECT_FEED = {"voltage": 400, "amperage": 32, "max_utilization": 40, "type": "primary"}
+UPS_FEED = {"voltage": 400, "amperage": 630, "max_utilization": 80}
+# NetBox needs a type; both sides are active all the time.
+UPS_FEED_TYPES = {"A": "primary", "B": "redundant"}
 
 # Matches the Rack PDU's own power port type, not the Busway's "Input" port
 PDU_OUTLET_TYPE = "iec-60309-3p-n-e-9h"
@@ -155,13 +171,13 @@ def teardown_old_tap_off_model(nb: pynetbox.api, counters: Counters) -> None:
     PowerFeeds, the PowerPanels, then the fed_from CustomField definition
     itself. A no-op once all of it is already gone.
 
-    The building-level panels in BUILDING_PANEL_NAMES (and their feeds and
-    cables) are created by hand in the NetBox UI, not by this script, and
-    are never touched here - only panels outside that set are old ones."""
+    The building-level panels in BUILDING_PANELS (and their feeds and
+    cables) belong to the current model and are never touched here - only
+    panels outside that set are old ones."""
     old_panels = [
         panel
         for panel in nb.dcim.power_panels.all()
-        if panel.name not in BUILDING_PANEL_NAMES
+        if panel.name not in BUILDING_PANELS.values()
     ]
     old_panel_ids = [panel.id for panel in old_panels]
     feeds = (
@@ -203,6 +219,48 @@ def ensure_role(nb: pynetbox.api, slug: str, name: str, counters: Counters) -> R
     else:
         update_if_changed(role, fields, counters)
     return role
+
+
+def ensure_panel(
+    nb: pynetbox.api, name: str, location: Record, counters: Counters
+) -> Record:
+    """Get or create a building-level PowerPanel."""
+    site_id = location.site.id
+    panel = nb.dcim.power_panels.get(name=name, site_id=site_id)
+    if panel is None:
+        panel = nb.dcim.power_panels.create(name=name, site=site_id, location=location.id)
+        counters.created += 1
+        print(f"  created PowerPanel {name}")
+    else:
+        update_if_changed(panel, {"location": location.id}, counters)
+    return panel
+
+
+def ensure_feed(
+    nb: pynetbox.api,
+    name: str,
+    panel: Record,
+    spec: dict[str, Any],
+    counters: Counters,
+    *,
+    rack: Record | None = None,
+) -> None:
+    """Get or create a three-phase PowerFeed on a building panel. `rack` is for
+    a feed that goes straight to a rack PDU."""
+    fields: dict[str, Any] = {
+        "status": "active",
+        "supply": "ac",
+        "phase": "three-phase",
+        "rack": rack.id if rack else None,
+        **spec,
+    }
+    feed = nb.dcim.power_feeds.get(name=name, power_panel_id=panel.id)
+    if feed is None:
+        nb.dcim.power_feeds.create(name=name, power_panel=panel.id, **fields)
+        counters.created += 1
+        print(f"  created PowerFeed {panel.name}/{name}")
+    else:
+        update_if_changed(feed, fields, counters)
 
 
 def ensure_device(
@@ -276,6 +334,8 @@ def main() -> None:
     nb = connect()
     teardown_counters = Counters()
     role_counters = Counters()
+    panel_counters = Counters()
+    feed_counters = Counters()
     device_counters = Counters()
     outlet_counters = Counters()
 
@@ -289,6 +349,15 @@ def main() -> None:
         if server_room is None:
             fail(f"Location {SERVER_ROOM_LOCATION_NAME!r} not found")
         site = server_room.site
+        building = nb.dcim.locations.get(name=BUILDING_LOCATION_NAME)
+        if building is None:
+            fail(f"Location {BUILDING_LOCATION_NAME!r} not found")
+
+        panels: dict[str, Record] = {}
+        for side, panel_name in BUILDING_PANELS.items():
+            panels[side] = ensure_panel(nb, panel_name, building, panel_counters)
+            spec = {**UPS_FEED, "type": UPS_FEED_TYPES[side]}
+            ensure_feed(nb, f"Power-To-UPS-{side}", panels[side], spec, feed_counters)
 
         ups_type = nb.dcim.device_types.get(slug=UPS_DEVICE_TYPE_SLUG)
         if ups_type is None:
@@ -323,7 +392,15 @@ def main() -> None:
                 pdu_role = switched_role if name in SWITCHED_PDUS else role
                 ensure_device(nb, name, pdu_type, pdu_role, site, device_counters, rack=rack)
 
-            # A feeds every rack's left PDU, B feeds every rack's right one
+            if rack_name in DIRECT_FEED_RACKS:
+                for side, letter in SIDE_LETTERS.items():
+                    feed_name = f"{rack_name}-{letter}"
+                    ensure_feed(
+                        nb, feed_name, panels[side], DIRECT_FEED, feed_counters, rack=rack
+                    )
+
+            # Every rack has its tap-offs; those of DIRECT_FEED_RACKS stay free.
+            # A feeds the left PDUs, B feeds the right ones
             ensure_busway_outlet(nb, busway_a, f"{rack_name}-L", busway_a_input, outlet_counters)
             ensure_busway_outlet(nb, busway_b, f"{rack_name}-R", busway_b_input, outlet_counters)
     except pynetbox.RequestError as exc:
@@ -331,6 +408,8 @@ def main() -> None:
 
     teardown_counters.report("Old tap-off model cleanup")
     role_counters.report("DeviceRole")
+    panel_counters.report("PowerPanel")
+    feed_counters.report("PowerFeed")
     device_counters.report("Device")
     outlet_counters.report("Busway PowerOutlet")
 
