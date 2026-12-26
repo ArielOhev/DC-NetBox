@@ -26,15 +26,30 @@ dc1-p1-b01-odf01,frontport,1A-1,dc1-p1-a1-acc-sw01,interface,GigabitEthernet1/0/
 dc1-p1-b01-odf01,rearport,MPO1,dc1-p1-a2-odf01,rearport,MPO1,smf,ffeb3b,connected
 dc1-p2-a5-odf01,frontport,1A-1,dc1-p2-a5-acc-sw01,interface,Ethernet1/2,smf,ffeb3b,connected
 dc1-p2-a5-odf01,frontport,1B-1,dc1-p2-a5-acc-sw01,interface,Ethernet1/1,mmf,2196f3,connected
+dc1-p2-a6-dell-srv02,interface,Gig-E 1,dc1-p2-a6-pp01,frontport,Port 1,cat6,9e9e9e,connected
 dc1-p2-a6-odf01,frontport,1D-1,dc1-p2-a6-acc-sw01,interface,Ethernet1/30,smf,ffeb3b,connected
 dc1-p2-a6-odf01,frontport,2B-1,dc1-p2-a6-acc-sw01,interface,Ethernet1/29,smf,ffeb3b,connected
+dc1-p2-a6-pp01,rearport,Rear 1,dc1-p2-a8-pp02-from-a6,rearport,Rear 1,cat6,9e9e9e,connected
+dc1-p2-a7-dell-srv02,interface,Gig-E 1,dc1-p2-a7-acc-sw01,interface,Ethernet1/1,cat6,9e9e9e,connected
+dc1-p2-a7-dell-srv02,interface,Gig-E 2,dc1-p2-a7-pp01,frontport,Port 1,cat6,9e9e9e,connected
 dc1-p2-a7-odf01,frontport,1D-1,dc1-p2-a7-acc-sw01,interface,Ethernet1/49,smf,ffeb3b,connected
 dc1-p2-a7-odf01,frontport,2B-1,dc1-p2-a7-acc-sw01,interface,Ethernet1/50,mmf,2196f3,connected
+dc1-p2-a7-pp01,rearport,Rear 1,dc1-p2-a8-pp03-from-a7,rearport,Rear 1,cat6,9e9e9e,connected
+dc1-p2-a7-pp01,rearport,Rear 2,dc1-p2-a8-pp03-from-a7,rearport,Rear 2,cat6,9e9e9e,connected
+dc1-p2-a7-pp01,rearport,Rear 3,dc1-p2-a8-pp03-from-a7,rearport,Rear 3,cat6,9e9e9e,connected
+dc1-p2-a7-ucs-srv01,interface,enp94s0f0,dc1-p2-a7-acc-sw01,interface,Ethernet1/2,cat6,9e9e9e,connected
+dc1-p2-a7-ucs-srv01,interface,enp94s0f1,dc1-p2-a7-pp01,frontport,Port 2,cat6,9e9e9e,connected
+dc1-p2-a7-ucs-srv02,interface,enp94s0f0,dc1-p2-a7-acc-sw01,interface,Ethernet1/3,cat6,9e9e9e,connected
+dc1-p2-a7-ucs-srv02,interface,enp94s0f1,dc1-p2-a7-pp01,frontport,Port 3,cat6,9e9e9e,connected
 dc1-p2-a8-odf01,frontport,1A-1,dc1-p2-a8-acc-sw01,interface,Ethernet1/53,mmf,2196f3,connected
 dc1-p2-a8-odf01,frontport,1B-1,dc1-p2-a8-acc-sw01,interface,Ethernet1/54,smf,ffeb3b,connected
 dc1-p2-a8-odf01,frontport,1C-1,dc1-p2-a8-acc-sw01,interface,Ethernet1/50,smf,ffeb3b,connected
 dc1-p2-a8-odf01,frontport,1D-1,dc1-p2-a8-core-sw01,interface,Ethernet1/1,mmf,2196f3,connected
 dc1-p2-a8-odf01,frontport,2A-1,dc1-p2-a8-acc-sw01,interface,Ethernet1/49,smf,ffeb3b,connected
+dc1-p2-a8-pp02-from-a6,frontport,Port 1,dc1-p2-a8-acc-sw01,interface,Ethernet1/4,cat6,9e9e9e,connected
+dc1-p2-a8-pp03-from-a7,frontport,Port 1,dc1-p2-a8-acc-sw01,interface,Ethernet1/1,cat6,9e9e9e,connected
+dc1-p2-a8-pp03-from-a7,frontport,Port 2,dc1-p2-a8-acc-sw01,interface,Ethernet1/2,cat6,9e9e9e,connected
+dc1-p2-a8-pp03-from-a7,frontport,Port 3,dc1-p2-a8-acc-sw01,interface,Ethernet1/3,cat6,9e9e9e,connected
 dc1-p2-b05-odf01,frontport,1D-1,dc1-p2-b05-acc-sw01,interface,Ethernet1/2,smf,ffeb3b,connected
 dc1-p2-b05-odf01,frontport,2B-1,dc1-p2-b05-acc-sw01,interface,Ethernet1/1,mmf,2196f3,connected
 dc1-p2-b06-odf01,frontport,1B-1,dc1-p2-b06-acc-sw01,interface,Ethernet1/1,smf,ffeb3b,connected

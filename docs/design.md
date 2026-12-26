@@ -102,7 +102,16 @@ The consequence: `A01` and `A02` do not depend on a UPS or a busway. A simulated
 
 ### Data cabling
 
-161 data cables connect the switches through the fiber panels: switch, `ODF` in the rack, the two central `HDF` panels in rack `Z01`, `ODF` in the other rack, switch. Together they form 21 complete links between switches; most of the other cables are trunks between panels that no equipment uses yet. The only cabled server port, `iDRAC` of `dc1-p1-a2-dell-srv01`, ends at an open panel port.
+161 fiber cables connect the switches through the fiber panels: switch, `ODF` in the rack, the two central `HDF` panels in rack `Z01`, `ODF` in the other rack, switch. Together they form 21 complete links between switches; most of the other cables are trunks between panels that no equipment uses yet. The `iDRAC` port of `dc1-p1-a2-dell-srv01` is cabled too, but ends at an open panel port.
+
+15 copper cables (Cat6) connect four servers to the access switches of racks `A07` and `A08`:
+
+| Server | First link | Second link |
+| :--- | :--- | :--- |
+| `dc1-p2-a7-dell-srv02`, `dc1-p2-a7-ucs-srv01`, `dc1-p2-a7-ucs-srv02` | `dc1-p2-a7-acc-sw01`, patched inside the rack | `dc1-p2-a8-acc-sw01`, through `dc1-p2-a7-pp01` and `dc1-p2-a8-pp03-from-a7` |
+| `dc1-p2-a6-dell-srv02` | `dc1-p2-a8-acc-sw01`, through `dc1-p2-a6-pp01` and `dc1-p2-a8-pp02-from-a6` | None, on purpose: it shows a server that one switch failure disconnects |
+
+These server cables are a **design**, chosen to show redundancy in Simulate Impact. They were not measured or copied from a real rack. All ports are RJ45; the 10GBASE-T ports of the UCS servers run at 1 Gb/s on these switches. The other servers have no network cable in NetBox.
 
 The cables are listed in `data/Inventory/data_cables.csv` and rack `Z01` in `data/Inventory/Z01.yml`. `scripts/create_data_cabling.py` creates them; `--export` rewrites the cable file from NetBox.
 
