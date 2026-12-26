@@ -5,12 +5,16 @@
 # just pulling netboxcommunity/netbox.
 #
 # Built from inside docker/netbox-docker/ by docker/netbox.sh build (which
-# copies this file, plugin-requirements.txt and configuration/plugins.py
-# there first). Keep this tag in sync with NETBOX_DOCKER_VERSION in netbox.sh.
+# copies this file, plugin-requirements.txt, configuration/plugins.py and our
+# own plugins/ there first). Keep this tag in sync with NETBOX_DOCKER_VERSION in netbox.sh.
 FROM docker.io/netboxcommunity/netbox:v4.7-5.1.2
 
 COPY plugin-requirements.txt /opt/netbox/
 RUN /usr/local/bin/uv pip install -r /opt/netbox/plugin-requirements.txt
+
+# Our own plugin, copied from plugins/ in the repo.
+COPY plugins/netbox-impact-simulation /opt/netbox/plugins/netbox-impact-simulation
+RUN /usr/local/bin/uv pip install --no-deps /opt/netbox/plugins/netbox-impact-simulation
 
 # netbox-topology-views ships static icon files that must be collected at
 # build time. collectstatic needs PLUGINS set and a SECRET_KEY to start
