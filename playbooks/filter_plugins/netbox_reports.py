@@ -60,7 +60,7 @@ def power_redundancy_report(devices: list[dict], power_ports: list[dict], locati
     left/right PDU, or that have only one power port at all (no redundancy).
     Only Devices with at least one power port are considered; a Device with
     none isn't meant to be dual-corded and is out of scope for this report.
-    The Power role itself (UPS/Busway/Rack PDU) is also out of scope - each
+    The Power and PDU roles themselves (UPS/Busway/Rack PDU) are also out of scope - each
     side's PDU is deliberately single-fed from its own side's Power Feed,
     not split across two PDUs (see docs/design.md section 4)."""
     locations_by_id = {location["id"]: location for location in locations}
@@ -71,7 +71,7 @@ def power_redundancy_report(devices: list[dict], power_ports: list[dict], locati
     rows = []
     for device in devices:
         role = device.get("role") or {}
-        if role.get("slug") == "power":
+        if role.get("slug") in ("power", "pdu"):
             continue
 
         ports = ports_by_device.get(device["id"], [])

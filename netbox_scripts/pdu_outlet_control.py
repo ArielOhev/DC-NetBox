@@ -11,6 +11,9 @@ the change is confirmed or the wait runs out.
 
 Runs inside netbox-worker, which needs pysnmp (docker/plugin-requirements.txt)
 and the PDU_SNMP_COMMUNITY variable (docker/netbox-docker/env/netbox.env).
+
+For the NetBox UI only: the form turns the chosen devices into objects. The REST
+API passes plain ids, which these scripts do not handle.
 """
 
 import asyncio
@@ -18,6 +21,7 @@ import os
 import time
 from enum import IntEnum
 
+from dcim.choices import LinkStatusChoices
 from dcim.models import Device, PowerOutlet, PowerPort
 from extras.scripts import ChoiceVar, ObjectVar, Script, StringVar
 from pysnmp.error import PySnmpError
@@ -215,29 +219,34 @@ class OutletSwitchMixin:
             outcome = (
                 "The command was sent, but its result is NOT confirmed."
                 if self._command_sent
-                else "Nothing was sent."
+                else "No command was sent."
             )
             raise AbortScript(f"{err}. {outcome}") from err
 
     def _connect(self, pdu: Device) -> PduClient:
         """Check the device and settings, and return a client for its IP."""
-        # The form only filters the drop-down; API callers can pass any device.
+        # The form only filters the drop-down, so check the device again.
         if pdu.role.slug != PDU_ROLE:
-            raise AbortScript(f"{pdu.name} does not have the PDU role. Nothing was sent.")
-        if pdu.primary_ip is None:
-            raise AbortScript(f"{pdu.name} has no primary IP in NetBox. Nothing was sent.")
+            raise AbortScript(f"{pdu.name} does not have the PDU role. No command was sent.")
+        # Management addresses in this lab are normally stored as the OOB IP.
+        address = pdu.primary_ip or pdu.oob_ip
+        if address is None:
+            raise AbortScript(
+                f"{pdu.name} has no primary or OOB IP in NetBox. No command was sent."
+            )
         community = os.environ.get(COMMUNITY_ENV, "")
         if not community:
-            raise AbortScript(f"{COMMUNITY_ENV} is not set in netbox-worker. Nothing was sent.")
-        host = str(pdu.primary_ip.address.ip)
-        self.log_info(f"Using primary IP {host}", obj=pdu)
+            raise AbortScript(f"{COMMUNITY_ENV} is not set in netbox-worker. No command was sent.")
+        host = str(address.address.ip)
+        kind = "primary" if pdu.primary_ip else "OOB"
+        self.log_info(f"Using {kind} IP {host}", obj=pdu)
         return PduClient(host, community)
 
     def _find_outlet(self, client: PduClient, wanted: str) -> tuple[int, str]:
         """Resolve a number or a name to one existing outlet on the PDU."""
         names = client.walk(OID_NAME)
         if not names:
-            raise AbortScript("The PDU reports no switchable outlets. Nothing was sent.")
+            raise AbortScript("The PDU reports no switchable outlets. No command was sent.")
         if wanted.isascii() and wanted.isdigit():
             matches = [int(wanted)] if int(wanted) in names else []
         else:
@@ -245,11 +254,11 @@ class OutletSwitchMixin:
         if not matches:
             raise AbortScript(
                 f"Outlet '{wanted}' does not exist on the PDU "
-                f"(it has outlets {min(names)}-{max(names)}). Nothing was sent."
+                f"(it has outlets {min(names)}-{max(names)}). No command was sent."
             )
         if len(matches) > 1:
             raise AbortScript(
-                f"Name '{wanted}' matches outlets {matches}; use a number. Nothing was sent."
+                f"Name '{wanted}' matches outlets {matches}; use a number. No command was sent."
             )
         return matches[0], names[matches[0]]
 
@@ -268,7 +277,7 @@ class OutletSwitchMixin:
         if seconds > MAX_REBOOT_SECONDS:
             raise AbortScript(
                 f"Outlet {number} is set to stay off for {seconds}s in a reboot, more than "
-                f"the {MAX_REBOOT_SECONDS}s this script can wait for. Nothing was sent."
+                f"the {MAX_REBOOT_SECONDS}s this script can wait for. No command was sent."
             )
         return seconds
 
@@ -378,7 +387,7 @@ class PDUOutletControl(OutletSwitchMixin, Script):
         model=Device,
         label="PDU",
         query_params={"role": PDU_ROLE},
-        description="Devices with the PDU role. The device needs a primary IP.",
+        description="Devices with the PDU role. The device needs a primary or OOB IP.",
     )
     outlet = StringVar(
         label="Outlet",
@@ -430,10 +439,10 @@ class ServerPowerControl(OutletSwitchMixin, Script):
         """Find the outlet of the chosen PSU and switch only that one."""
         server, psu = data["server"], data["psu"]
         if server.role.slug != SERVER_ROLE:
-            raise AbortScript(f"{server.name} is not a rack server. Nothing was sent.")
-        # The form only filters the drop-down; API callers can pass any PSU.
+            raise AbortScript(f"{server.name} is not a rack server. No command was sent.")
+        # The form only filters the drop-down, so check the PSU again.
         if psu.device != server:
-            raise AbortScript(f"{psu.name} does not belong to {server.name}. Nothing was sent.")
+            raise AbortScript(f"{psu.name} does not belong to {server.name}. No command was sent.")
 
         outlet = self._trace_outlet(server, psu)
         self.log_info(f"{psu.name} is fed by {outlet.device.name} outlet {outlet.name}", obj=server)
@@ -448,20 +457,29 @@ class ServerPowerControl(OutletSwitchMixin, Script):
         """Follow the power cable to its outlet, refusing anything unexpected."""
         where = f"{server.name} {psu.name}"
         if psu.cable is None:
-            raise AbortScript(f"{where} has no power cable in NetBox. Nothing was sent.")
+            raise AbortScript(f"{where} has no power cable in NetBox. No command was sent.")
+        # A planned or decommissioning cable says nothing about what is plugged in
+        # today, so its outlet could be feeding other equipment.
+        if psu.cable.status != LinkStatusChoices.STATUS_CONNECTED:
+            raise AbortScript(
+                f"The cable of {where} has status {psu.cable.status!r}, not 'connected'. "
+                "No command was sent."
+            )
         endpoints = psu.connected_endpoints or []
         if len(endpoints) != 1 or not isinstance(endpoints[0], PowerOutlet):
-            raise AbortScript(f"The cable of {where} does not end at one outlet. Nothing was sent.")
+            raise AbortScript(
+                f"The cable of {where} does not end at one outlet. No command was sent."
+            )
         outlet = endpoints[0]
         if outlet.device.role.slug != PDU_ROLE:
             raise AbortScript(
                 f"{where} is fed by {outlet.device.name}, which does not have the PDU role. "
-                "Nothing was sent."
+                "No command was sent."
             )
         others = {str(port) for port in outlet.connected_endpoints or [] if port != psu}
         if others:
             raise AbortScript(
                 f"Outlet {outlet.name} on {outlet.device.name} also feeds "
-                f"{', '.join(sorted(others))}. Nothing was sent."
+                f"{', '.join(sorted(others))}. No command was sent."
             )
         return outlet

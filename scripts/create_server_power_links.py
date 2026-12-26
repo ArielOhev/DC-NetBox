@@ -17,15 +17,17 @@ import pynetbox
 from import_device_types import connect, fail
 
 # Shown only on a rack server with at least one PSU cabled to a device that has
-# the PDU role and a primary IP, which is what the script can switch.
+# the PDU role and a primary or OOB IP, which is what the script can switch.
 LINK_TEXT = """\
 {%% if object.role.slug == 'rack-server' %%}\
 {%% set feeds = namespace(found=false) %%}\
 {%% for port in object.powerports.all() %%}\
+{%% if port.cable and port.cable.status == 'connected' %%}\
 {%% for end in port.connected_endpoints or [] %%}\
-{%% if end.device and end.device.role.slug == 'pdu' and end.device.primary_ip %%}\
+{%% if end.device and end.device.role.slug == 'pdu' \
+and (end.device.primary_ip or end.device.oob_ip) %%}\
 {%% set feeds.found = true %%}{%% endif %%}\
-{%% endfor %%}{%% endfor %%}\
+{%% endfor %%}{%% endif %%}{%% endfor %%}\
 {%% if feeds.found %%}%s{%% endif %%}\
 {%% endif %%}"""
 

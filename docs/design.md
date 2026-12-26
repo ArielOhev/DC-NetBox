@@ -131,6 +131,10 @@ Without **Commit changes** they only read the outlet and say what would happen. 
 
 `A02-right-PDU` is an `AP8959EU3`, not an `AP8886` like the other rack PDUs, because this was tested on it. The model is single-phase, 16A, with 24 outlets that can be switched.
 
+It also has its own role, `PDU` (the others have `Power`), because the scripts switch only devices with that role. `scripts/create_power_infrastructure.py` keeps both differences (`SWITCHED_PDUS`).
+
+The scripts use the primary IP of the PDU, or its OOB IP when it has none. They work from the NetBox UI only, not through the REST API. A power cable that is not `connected` in NetBox is refused.
+
 Setup: put `PDU_SNMP_COMMUNITY` in `docker/netbox-docker/env/netbox.env` (git-ignored), rebuild the image (it needs `pysnmp`), and upload the script under **Customization > Scripts**. Custom Scripts are deprecated in NetBox 4.7, so this has to move to a plugin before an upgrade that removes them.
 
 ### Quantities
