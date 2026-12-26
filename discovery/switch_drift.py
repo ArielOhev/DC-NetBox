@@ -44,6 +44,13 @@ INTERFACE_TYPES = (
 ANNOUNCING_ROLES = {"access-switch", "core-switch"}
 
 
+# Status of a NetBox cable that is installed.
+CONNECTED = "connected"
+
+# A MAC address, as Cisco (0200.0000.0001) or as others write it (02:00:00:00:00:01).
+MAC_ADDRESS = re.compile(r"[0-9a-f]{4}(\.[0-9a-f]{4}){2}|[0-9a-f]{2}([:-][0-9a-f]{2}){5}", re.I)
+
+
 class DriftError(Exception):
     """One side could not be read, so there is no comparison to report."""
 
@@ -55,15 +62,20 @@ class Peer:
     device: str
     port: str
     role: str = ""  # slug of the NetBox role, empty for a neighbor of the switch
+    alias: str = ""  # second name of the port, from the LLDP port description
+    any_port: bool = False  # the neighbor does not say which port, only its MAC address
 
     def __str__(self) -> str:
         return f"{self.device} {self.port}".strip()
 
     def same_as(self, other: Peer) -> bool:
         """Say whether both name the same port of the same device."""
-        return short_host(self.device) == short_host(other.device) and canonical(
-            self.port
-        ) == canonical(other.port)
+        if short_host(self.device) != short_host(other.device):
+            return False
+        if self.any_port or other.any_port:
+            return True
+        mine = {canonical(name) for name in (self.port, self.alias) if name}
+        return any(canonical(name) in mine for name in (other.port, other.alias) if name)
 
 
 @dataclass(frozen=True)
@@ -78,6 +90,7 @@ class Port:
     link_up: bool = True  # switch only, used to explain a missing neighbor
     marked_connected: bool = False  # NetBox only: connected, without saying to what
     open_cable: str = ""  # NetBox only: a cable that does not reach another interface
+    cable_status: str = CONNECTED  # NetBox only: planned or decommissioning is not installed
 
 
 @dataclass(frozen=True)
@@ -107,6 +120,7 @@ class Result:
 
     differences: list[Difference] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    unchecked: list[str] = field(default_factory=list)  # cables that nothing confirms
 
 
 # --- Names ---------------------------------------------------------------------
@@ -127,7 +141,7 @@ def short_host(name: str) -> str:
     """Return a device name without its domain and the serial that NX-OS adds."""
     text = re.sub(r"\(.*\)$", "", name.strip()).lower()
     # The dots of an IP address or of a Cisco MAC address do not start a domain.
-    if re.fullmatch(r"[\d.]+|[0-9a-f]{4}(\.[0-9a-f]{4}){2}", text):
+    if re.fullmatch(r"[\d.]+", text) or MAC_ADDRESS.fullmatch(text):
         return text
     return text.split(".")[0]
 
@@ -193,7 +207,15 @@ def _neighbors(outputs: Mapping[str, str]) -> tuple[dict[str, list[Peer]], bool]
             # more reliably, and a device without a name cannot be told apart from it.
             if port in by_cdp and (not name or short_host(name) in by_cdp[port]):
                 continue
-            peer = Peer(name or row["chassis_id"].strip(), row["neighbor_port_id"].strip())
+            port_id, label = row["neighbor_port_id"].strip(), row["neighbor_interface"].strip()
+            # Many servers send a MAC address as port ID, and the name as description.
+            only_mac = bool(MAC_ADDRESS.fullmatch(port_id))
+            peer = Peer(
+                name or row["chassis_id"].strip(),
+                label if only_mac and label else port_id,
+                alias="" if only_mac else label,
+                any_port=only_mac,
+            )
             ports = seen.setdefault(port, [])
             if not any(peer.same_as(other) for other in ports):
                 ports.append(peer)
@@ -268,24 +290,41 @@ def _summary(port: Port) -> str:
 def _compare_cable(netbox: Port, switch: Port, sees_neighbors: bool, result: Result) -> None:
     """Compare the cable in NetBox with the neighbor that the switch sees."""
     where = switch.name
-
-    if len(switch.peers) > 1:
-        result.notes.append(
-            f"{where}: {len(switch.peers)} neighbors ({_join(switch.peers, '')}). "
-            "This is a shared segment, not a cable, so it is not compared."
-        )
-        return
+    installed = netbox.cable_status == CONNECTED
+    shared = len(switch.peers) > 1
+    matched = any(peer.same_as(seen) for peer in netbox.peers for seen in switch.peers)
 
     if netbox.peers:
         documented = "cable to " + _join(netbox.peers, "")
+        if not installed:
+            documented += f", marked {netbox.cable_status}"
     elif netbox.open_cable:
         documented = f"cable to {netbox.open_cable}, with no equipment behind it"
     else:
         documented = "no cable"
 
+    if matched and netbox.cable_status == "planned":
+        peers = _join(netbox.peers, "")
+        result.differences.append(
+            Difference(where, "Cable", documented, f"the cable to {peers} is in place")
+        )
+    elif matched and not installed:
+        result.notes.append(f"{where}: {documented}, is still in place.")
+
+    if shared:
+        everyone = f"{len(switch.peers)} neighbors ({_join(switch.peers, '')})"
+        if netbox.peers and installed and not matched:
+            seen = f"{everyone}, none of them the documented one"
+            result.differences.append(Difference(where, "Cable", documented, seen))
+        else:
+            result.notes.append(
+                f"{where}: {everyone}. This is a shared segment, not a cable between two ports."
+            )
+        return
+
     if switch.peers:
         neighbor = switch.peers[0]
-        if any(peer.same_as(neighbor) for peer in netbox.peers):
+        if matched:
             return
         if netbox.marked_connected and not netbox.peers:
             result.notes.append(
@@ -298,8 +337,14 @@ def _compare_cable(netbox: Port, switch: Port, sees_neighbors: bool, result: Res
         )
         return
 
-    # No neighbor. A port that is shut down sees none, and its state is compared already.
-    if not netbox.peers or not switch.enabled or not sees_neighbors:
+    # No neighbor. That is as expected without a cable that should be installed.
+    if not netbox.peers or not installed:
+        return
+    if not sees_neighbors:
+        result.unchecked.append(f"{where}: {documented}. CDP and LLDP are both off.")
+        return
+    if not switch.enabled:
+        result.unchecked.append(f"{where}: {documented}. The port is shut down.")
         return
     link = "up" if switch.link_up else "down"
     if any(peer.role in ANNOUNCING_ROLES for peer in netbox.peers):
@@ -307,9 +352,8 @@ def _compare_cable(netbox: Port, switch: Port, sees_neighbors: bool, result: Res
             Difference(where, "Cable", documented, f"no neighbor seen, the link is {link}")
         )
     else:
-        result.notes.append(
-            f"{where}: {documented} cannot be confirmed, because this equipment does not "
-            f"announce itself. The link is {link}."
+        result.unchecked.append(
+            f"{where}: {documented}. This equipment does not announce itself. The link is {link}."
         )
 
 
@@ -378,11 +422,16 @@ def compare(netbox: Device, switch: Device) -> Result:
 
 
 def build_netbox(
-    device: Mapping, interfaces: Sequence[Mapping], ips: Sequence[Mapping], roles: Mapping[int, str]
+    device: Mapping,
+    interfaces: Sequence[Mapping],
+    ips: Sequence[Mapping],
+    roles: Mapping[int, str],
+    cable_status: Mapping[int, str],
 ) -> Device:
     """Build the documented side from the answers of the NetBox API.
 
     `roles` holds the role slug of each device at the far end of a cable, by ID.
+    `cable_status` holds the status of the cables that are not installed, by interface ID.
     """
     addresses: dict[int, set[str]] = {}
     for ip in ips:
@@ -414,6 +463,7 @@ def build_netbox(
                 peers=peers,
                 marked_connected=item["mark_connected"],
                 open_cable=(_join(nearest, "an open end") if item["cable"] and not peers else ""),
+                cable_status=cable_status.get(item["id"], CONNECTED),
             )
         )
     return Device(
@@ -442,10 +492,17 @@ def _rows(result: Result) -> list[tuple[str, ...]]:
 
 
 def _verdict(result: Result) -> str:
-    count = len(result.differences)
-    if not count:
-        return "No differences: NetBox matches the switch."
-    return f"{count} difference{'s' if count > 1 else ''}. A person decides which side is right."
+    count, unchecked = len(result.differences), len(result.unchecked)
+    if count:
+        plural = "s" if count > 1 else ""
+        verdict = f"{count} difference{plural}. A person decides which side is right."
+    elif unchecked:
+        verdict = "No differences in what was checked."
+    else:
+        verdict = "No differences: NetBox matches the switch."
+    if unchecked:
+        verdict += f" {unchecked} cable{'s' if unchecked > 1 else ''} could not be checked."
+    return verdict
 
 
 def to_text(title: str, result: Result) -> str:
@@ -457,6 +514,8 @@ def to_text(title: str, result: Result) -> str:
         table.insert(1, tuple("-" * width for width in widths))
         lines += ["  ".join(v.ljust(w) for v, w in zip(row, widths)).rstrip() for row in table]
         lines.append("")
+    if result.unchecked:
+        lines += ["Not checked:", *(f"  - {_clean(line)}" for line in result.unchecked), ""]
     if result.notes:
         lines += ["Not a difference:", *(f"  - {_clean(note)}" for note in result.notes), ""]
     lines.append(_verdict(result))
@@ -474,6 +533,8 @@ def to_markdown(title: str, result: Result) -> str:
         lines += ["| " + " | ".join(HEADERS) + " |", "| :--- " * len(HEADERS) + "|"]
         lines += ["| " + " | ".join(map(escape, row)) + " |" for row in _rows(result)]
         lines.append("")
+    if result.unchecked:
+        lines += ["## Not checked", "", *(f"- {escape(line)}" for line in result.unchecked), ""]
     if result.notes:
         lines += ["## Not a difference", "", *(f"- {escape(note)}" for note in result.notes), ""]
     return "\n".join(lines)

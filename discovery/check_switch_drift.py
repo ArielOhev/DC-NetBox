@@ -18,6 +18,7 @@ Usage (from the repo root, with the venv active):
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import os
 import re
 import sys
@@ -25,6 +26,7 @@ import traceback
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import switch_drift
 from switch_drift import DriftError
@@ -57,25 +59,30 @@ class NetBox:
         self._session.headers["Authorization"] = f"Bearer {token}"
         self._session.verify = os.getenv("NETBOX_SSL_VERIFY", "false").lower() == "true"
 
-    def get(self, path: str, **params: object) -> list[dict]:
-        """Return all results of one list, over as many pages as it has."""
+    def _get(self, path: str, params: Mapping[str, object]) -> Any:
+        """Return one answer of the API."""
         import requests
 
+        try:
+            answer = self._session.get(f"{self._url}/api/{path}/", params=params, timeout=15)
+            answer.raise_for_status()
+            return answer.json()
+        except requests.HTTPError as exc:
+            raise DriftError(f"NetBox answered {exc.response.status_code} for {path}.") from exc
+        except requests.RequestException as exc:
+            raise DriftError(f"NetBox cannot be reached at {self._url}.") from exc
+
+    def cable_status(self, interface_id: int) -> str:
+        """Return the status of the first cable on the way that is not installed."""
+        path = self._get(f"dcim/interfaces/{interface_id}/trace", {})
+        statuses = [str(cable["status"]) for _, cable, _ in path if cable]
+        return next((s for s in statuses if s != switch_drift.CONNECTED), switch_drift.CONNECTED)
+
+    def get(self, path: str, **params: object) -> list[dict]:
+        """Return all results of one list, over as many pages as it has."""
         results: list[dict] = []
         while True:
-            try:
-                answer = self._session.get(
-                    f"{self._url}/api/{path}/",
-                    params={**params, "limit": PAGE_SIZE, "offset": len(results)},
-                    timeout=15,
-                )
-                answer.raise_for_status()
-                page = answer.json()
-            except requests.HTTPError as exc:
-                status = exc.response.status_code
-                raise DriftError(f"NetBox answered {status} for {path}.") from exc
-            except requests.RequestException as exc:
-                raise DriftError(f"NetBox cannot be reached at {self._url}.") from exc
+            page = self._get(path, {**params, "limit": PAGE_SIZE, "offset": len(results)})
             results += page["results"]
             if not page["next"] or not page["results"]:
                 return results
@@ -100,11 +107,37 @@ def read_netbox(name: str) -> tuple[switch_drift.Device, str]:
     peers = netbox.get("dcim/devices", id=sorted(peer_ids)) if peer_ids else []
     roles = {peer["id"]: peer["role"]["slug"] for peer in peers}
 
+    # NetBox names the far end of a planned or decommissioning cable like that of any
+    # other, and only says that it is not reachable.
+    cable_status = {
+        interface["id"]: netbox.cable_status(interface["id"])
+        for interface in interfaces
+        if interface["connected_endpoints"] and not interface["connected_endpoints_reachable"]
+    }
+
     address = device["oob_ip"] or device["primary_ip"]
     return (
-        switch_drift.build_netbox(device, interfaces, ips, roles),
+        switch_drift.build_netbox(device, interfaces, ips, roles, cable_status),
         address["address"].split("/")[0] if address else "",
     )
+
+
+def require_lab_address(host: str) -> None:
+    """Refuse any address outside LAB_RANGE, because the login would be sent to it."""
+    spec = setting("LAB_RANGE")
+    first, _, last = (part.strip() for part in spec.partition("-"))
+    if last and "." not in last:  # the short form 192.168.1.80-99
+        last = f"{first.rpartition('.')[0]}.{last}"
+    try:
+        start, end = ipaddress.IPv4Address(first), ipaddress.IPv4Address(last or first)
+    except ValueError as exc:
+        raise DriftError(f"LAB_RANGE in .env is not an address range: {spec}") from exc
+    try:
+        inside = start <= ipaddress.IPv4Address(host) <= end
+    except ValueError as exc:
+        raise DriftError(f"{host!r} is not an IPv4 address.") from exc
+    if not inside:
+        raise DriftError(f"{host} is outside the lab range {spec}, so no login was sent to it.")
 
 
 def read_switch(host: str) -> Mapping[str, str]:
@@ -155,6 +188,7 @@ def run(args: argparse.Namespace) -> int:
     host = args.host or address
     if not host:
         raise DriftError(f"{args.device} has no management address in NetBox. Use --host.")
+    require_lab_address(host)
     live = switch_drift.parse_switch(read_switch(host))
 
     result = switch_drift.compare(documented, live)
@@ -178,7 +212,9 @@ def main() -> int:
     parser.add_argument(
         "--device", default="Switch_Test", help="name in NetBox (default: Switch_Test)"
     )
-    parser.add_argument("--host", help="address of the switch (default: the one in NetBox)")
+    parser.add_argument(
+        "--host", help="address of the switch, inside LAB_RANGE (default: the one in NetBox)"
+    )
     args = parser.parse_args()
     try:
         return run(args)

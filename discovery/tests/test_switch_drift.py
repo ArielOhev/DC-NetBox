@@ -185,7 +185,9 @@ class CompareTest(unittest.TestCase):
         """A server does not announce itself, so its silence is only a note."""
         server = Peer("srv01", "eth0", "rack-server")
         result = self.check(with_port(DOCUMENTED, "Gi0/3", peers=(server,)))
-        self.assertIn("cannot be confirmed", "\n".join(result.notes))
+        self.assertIn("does not announce itself", "\n".join(result.unchecked))
+        self.assertIn("No differences in what was checked. 1 cable", to_text("Title", result))
+        self.assertNotIn("matches", to_text("Title", result))
 
     def test_port_that_is_shut_down_sees_nobody(self) -> None:
         """The cause is one line. The cable behind it is not a second one."""
@@ -195,13 +197,45 @@ class CompareTest(unittest.TestCase):
         )
 
     def test_shared_segment(self) -> None:
-        """Two neighbors on Gi0/0 are not a cable, whatever NetBox says."""
+        """Two neighbors on Gi0/0 are only a note, without a cable or with one of them."""
         for peers in ((), (Peer("CORE-A", "Gi0/3", "core-switch"),)):
             with self.subTest(peers=peers):
                 result = self.check(with_port(DOCUMENTED, "Gi0/0", peers=peers))
                 self.assertEqual(len(result.notes), 1)
                 self.assertIn("GigabitEthernet0/0: 2 neighbors", result.notes[0])
                 self.assertIn("shared segment", result.notes[0])
+
+    def test_shared_segment_without_the_documented_peer(self) -> None:
+        """The documented device is not among the neighbors, so the cable is wrong."""
+        self.check(
+            with_port(DOCUMENTED, "Gi0/0", peers=(TOR,)),
+            (
+                "GigabitEthernet0/0",
+                "Cable",
+                "cable to TOR-A Gi1/0",
+                "2 neighbors (CORE-A.example.net GigabitEthernet0/3, "
+                "CORE-B.example.net GigabitEthernet0/3), none of them the documented one",
+            ),
+        )
+
+    def test_planned_cable(self) -> None:
+        """A planned cable is a difference only when it is already in place."""
+        self.check(with_port(DOCUMENTED, "Gi0/3", peers=(TOR,), cable_status="planned"))
+        self.check(
+            with_port(DOCUMENTED, "Gi0/1", cable_status="planned"),
+            (
+                "GigabitEthernet0/1",
+                "Cable",
+                "cable to TOR-A Gi1/0, marked planned",
+                "the cable to TOR-A Gi1/0 is in place",
+            ),
+        )
+
+    def test_decommissioning_cable(self) -> None:
+        """Until it is removed it may still be seen, and after that it may not."""
+        result = self.check(with_port(DOCUMENTED, "Gi0/1", cable_status="decommissioning"))
+        self.assertIn("is still in place", "\n".join(result.notes))
+        self.check(with_port(DOCUMENTED, "Gi0/3", peers=(TOR,), cable_status="decommissioning"))
 
     def test_marked_connected(self) -> None:
         result = self.check(with_port(DOCUMENTED, "Gi0/1", peers=(), marked_connected=True))
@@ -245,12 +279,29 @@ class NeighborTest(unittest.TestCase):
 
     def test_lldp_only(self) -> None:
         self.assertEqual(
-            self.peers(cdp="% CDP is not enabled"), (Peer("TOR-A.example.net", "Gi1/0"),)
+            self.peers(cdp="% CDP is not enabled"),
+            (Peer("TOR-A.example.net", "Gi1/0", alias="GigabitEthernet1/0"),),
         )
 
     def test_second_device_over_lldp(self) -> None:
         lldp = OUTPUTS["show lldp neighbors detail"].replace("TOR-A", "TOR-B")
         self.assertEqual(len(self.peers(lldp=lldp)), 2)
+
+    def test_server_port_over_lldp(self) -> None:
+        """The interface name of a server is in the port ID or in the description."""
+        lldp = OUTPUTS["show lldp neighbors detail"].replace("TOR-A.example.net", "srv01")
+        lldp = lldp.replace("Description: GigabitEthernet1/0", "Description: eth0")
+        eth0, eth1 = Peer("srv01", "eth0"), Peer("srv01", "eth1")
+        for port_id, same in (
+            ("Gi1/0", [True, False]),
+            ("0200.0000.0101", [True, True]),  # only a MAC address: the device decides
+            ("02:00:00:00:01:01", [True, True]),
+        ):
+            with self.subTest(port_id=port_id):
+                text = lldp.replace("Port id: Gi1/0", f"Port id: {port_id}")
+                (seen,) = self.peers(cdp="% CDP is not enabled", lldp=text)
+                self.assertEqual([eth0.same_as(seen), eth1.same_as(seen)], same)
+                self.assertFalse(Peer("srv02", "eth0").same_as(seen))
 
     def test_both_off(self) -> None:
         """Without neighbors no cable was checked, and that is never "no difference"."""
@@ -260,6 +311,7 @@ class NeighborTest(unittest.TestCase):
         }
         result = compare(DOCUMENTED, parse_switch({**OUTPUTS, **off}))
         self.assertEqual([line.what for line in result.differences], ["Neighbors"])
+        self.assertIn("1 cable could not be checked", to_text("Title", result))
 
 
 class BadOutputTest(unittest.TestCase):
@@ -298,11 +350,17 @@ class NetBoxTest(unittest.TestCase):
             [interface, open_cable],
             [{**ip, "address": "192.0.2.10/24"}, {**ip, "address": "2001:db8::1/64"}],
             {7: "access-switch"},
+            {1: "planned"},
         )
         self.assertEqual(
             device.ports,
             (
-                Port("Gi0/1", addresses=frozenset({"192.0.2.10/24"}), peers=(TOR,)),
+                Port(
+                    "Gi0/1",
+                    addresses=frozenset({"192.0.2.10/24"}),
+                    peers=(TOR,),
+                    cable_status="planned",
+                ),
                 Port("Gi0/2", open_cable="ODF-1 3"),
             ),
         )
@@ -329,6 +387,7 @@ class ExitCodeTest(unittest.TestCase):
         """Run the script with both sides replaced and without writing a report."""
         with (
             mock.patch.object(sys, "argv", ["check_switch_drift.py"]),
+            mock.patch.dict("os.environ", LAB_RANGE="192.0.2.1-192.0.2.20"),
             mock.patch.object(Path, "write_text"),
             mock.patch.object(Path, "mkdir"),
             mock.patch.multiple(check_switch_drift, **patches),
@@ -352,6 +411,46 @@ class ExitCodeTest(unittest.TestCase):
                     read_switch=mock.Mock(**switch),
                 )
                 self.assertEqual(code, expected)
+
+    def test_address_outside_the_lab(self) -> None:
+        """The login is never sent to an address outside LAB_RANGE."""
+        for address, expected in (
+            ("192.0.2.20", 0),
+            ("192.0.2.21", 2),
+            ("198.51.100.1", 2),
+            ("switch.example.net", 2),
+        ):
+            with self.subTest(address=address):
+                read_switch = mock.Mock(return_value=OUTPUTS)
+                code = self.exit_code(
+                    read_netbox=mock.Mock(return_value=(DOCUMENTED, address)),
+                    read_switch=read_switch,
+                )
+                self.assertEqual(code, expected)
+                self.assertEqual(read_switch.called, expected == 0)
+
+    def test_range_forms(self) -> None:
+        """LAB_RANGE may be written short, and a missing or broken one refuses everything."""
+        for spec, accepted in (("192.0.2.1-20", True), ("", False), ("lab", False)):
+            with (
+                self.subTest(spec=spec),
+                mock.patch.dict("os.environ", LAB_RANGE=spec),
+                contextlib.nullcontext() if accepted else self.assertRaises(DriftError),
+            ):
+                check_switch_drift.require_lab_address("192.0.2.10")
+
+
+class CableStatusTest(unittest.TestCase):
+    """The status of a cable path in NetBox."""
+
+    def test_first_status_that_is_not_connected(self) -> None:
+        settings = {"NETBOX_URL": "http://netbox.invalid", "NETBOX_TOKEN": "x"}
+        with mock.patch.dict("os.environ", settings):
+            netbox = check_switch_drift.NetBox()
+        for statuses in (["connected", "planned"], ["planned"]):
+            path = [[[], {"status": status}, []] for status in statuses]
+            with mock.patch.object(netbox, "_get", return_value=path):
+                self.assertEqual(netbox.cable_status(1), "planned")
 
 
 if __name__ == "__main__":

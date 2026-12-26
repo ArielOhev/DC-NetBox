@@ -281,17 +281,19 @@ GigabitEthernet0/2  Port state   enabled      shut down
 GigabitEthernet0/2  Description  empty        Spare
 
 Not a difference:
-  - GigabitEthernet0/0: 2 neighbors (CORE-A.example.net GigabitEthernet0/3, CORE-B.example.net GigabitEthernet0/3). This is a shared segment, not a cable, so it is not compared.
+  - GigabitEthernet0/0: 2 neighbors (CORE-A.example.net GigabitEthernet0/3, CORE-B.example.net GigabitEthernet0/3). This is a shared segment, not a cable between two ports.
 
 3 differences. A person decides which side is right.
 ```
 
 - **Compared:** hostname, serial number, model, and for each port whether it exists, enabled or shut down, description, IPv4 addresses and cable. Short and long port names (`Gi0/1`, `GigabitEthernet0/1`) are the same port.
 - **Cables** are compared with the neighbors that the switch sees over CDP, and LLDP when it is on. NetBox follows a cable through the patch panels, so both sides name the equipment at the far end.
-- **More than one neighbor** on a port means a shared segment, such as the uplink to `Cloud0`. It is listed under "Not a difference". When only one of its neighbors is running, it looks like a cable, so start all the switches first.
-- **No neighbor** on a port with a cable in NetBox is a difference only when the far end is a switch. A server does not announce itself, so its cable is listed as not confirmed.
+- **More than one neighbor** on a port means a shared segment, such as the uplink to `Cloud0`. It is listed under "Not a difference", unless NetBox has a cable there to a device that is not one of them. When only one of its neighbors is running, it looks like a cable, so start all the switches first.
+- **No neighbor** on a port with a cable in NetBox is a difference only when the far end is a switch. Most servers do not announce themselves, so such a cable is listed under "Not checked" and counted in the last line.
+- **Planned and decommissioning cables** are not expected on the switch. A planned cable that is already in place is a difference.
+- **Servers over LLDP** may send only a MAC address as their port. Then only the device is compared.
 - **Not reported:** VLANs, IPv6, counters, and a link that is down by itself.
-- **Exit code:** `0` no difference, `1` differences, `2` not compared, for example when the switch or NetBox cannot be reached or an answer is not understood.
+- **Exit code:** `0` no difference, `1` differences, `2` not compared, for example when the switch or NetBox cannot be reached an answer is not understood, or the address is outside `LAB_RANGE`.
 
 The comparison (`discovery/switch_drift.py`) is separate from the SSH and NetBox access, so `./scripts/verify.sh` tests it with saved output. The live comparison is not part of `verify.sh`, because EVE-NG is usually off.
 
