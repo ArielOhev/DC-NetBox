@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import subprocess
 import sys
 import unittest
 from dataclasses import replace
@@ -274,6 +275,15 @@ class UpdateTest(unittest.TestCase):
         (update,) = compare(documented, self.live).updates
         self.assertEqual((update.update_field, update.update_value), ("description", ""))
 
+    def test_description_that_netbox_refuses(self) -> None:
+        """It is shown but not offered, so it cannot block the other updates."""
+        for length, offered in ((200, True), (201, False)):
+            with self.subTest(length=length):
+                live = with_port(self.live, "GigabitEthernet0/3", description="x" * length)
+                result = compare(replace(DOCUMENTED, hostname="OLD"), live)
+                self.assertEqual(len(result.differences), 2)
+                self.assertEqual(len(result.updates), 2 if offered else 1)
+
     def test_code(self) -> None:
         """The code is stable, and is another one after any change or on another switch."""
 
@@ -498,6 +508,33 @@ class ExitCodeTest(unittest.TestCase):
                 contextlib.nullcontext() if accepted else self.assertRaises(DriftError),
             ):
                 require_lab_address("192.0.2.10", spec)
+
+
+class SwitchEnvTest(unittest.TestCase):
+    """docker/switch_env.py reads .env by the same rules as the command line."""
+
+    def test_forms_of_a_value(self) -> None:
+        script = HERE.parents[1] / "docker" / "switch_env.py"
+        for line, password in (
+            ("SWITCH_PASSWORD=secret", "secret"),
+            ("SWITCH_PASSWORD=secret  # lab", "secret"),
+            ("SWITCH_PASSWORD=sec#ret   ", "sec#ret"),
+            ("export SWITCH_PASSWORD='se$cret # x'", "se$cret # x"),
+            ('SWITCH_PASSWORD = "sec\\"ret" # lab', 'sec"ret'),
+            ("", ""),
+        ):
+            with self.subTest(line=line):
+                result = subprocess.run(
+                    [sys.executable, script],
+                    input=f"SWITCH_USERNAME=user\n{line}\nLAB_RANGE=192.0.2.1-20\nOTHER=x\n",
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertEqual(
+                    result.stdout,
+                    f"SWITCH_USERNAME=user\nSWITCH_PASSWORD={password}\nLAB_RANGE=192.0.2.1-20\n",
+                )
 
 
 class CableStatusTest(unittest.TestCase):

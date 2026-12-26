@@ -47,6 +47,9 @@ INTERFACE_TYPES = (
 ANNOUNCING_ROLES = {"access-switch", "core-switch"}
 
 
+# Longest port description that NetBox accepts. IOS allows longer ones.
+MAX_DESCRIPTION = 200
+
 # Status of a NetBox cable that is installed.
 CONNECTED = "connected"
 
@@ -431,7 +434,9 @@ def compare(netbox: Device, switch: Device) -> Result:
             add(Difference(where, "Port state", *states, "enabled", live_port.enabled))
         if documented_port.description.strip() != live_port.description.strip():
             texts = documented_port.description or "empty", live_port.description or "empty"
-            update = "description", live_port.description
+            # NetBox would refuse a longer text, and with it the whole update.
+            fits = len(live_port.description) <= MAX_DESCRIPTION
+            update = ("description", live_port.description) if fits else ()
             add(Difference(where, "Description", *texts, *update))
         if documented_port.addresses != live_port.addresses:
             lists = _join(documented_port.addresses, "none"), _join(live_port.addresses, "none")

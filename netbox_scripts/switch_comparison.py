@@ -49,6 +49,10 @@ def setting(name: str) -> str:
 
 def cable_status(interface: Interface) -> str:
     """Return the status of the first cable on the way that is not installed."""
+    # An active path has only installed cables. trace() must not run for it, because it
+    # goes on through a bridged far end into cables that belong to another path.
+    if interface.path is None or interface.path.is_active:
+        return CONNECTED
     for _, links, _ in interface.trace():
         for link in links:
             if isinstance(link, Cable) and link.status != CONNECTED:
@@ -215,10 +219,15 @@ class SwitchComparison(Script):
             setattr(target, diff.update_field, diff.update_value)
             changed[target].append(f"{diff.what}: {escape(diff.netbox)} → {escape(diff.switch)}")
 
-        for target, lines in changed.items():
-            target._changelog_message = "Switch Comparison: copied from the live switch"
+        for target in changed:
             target.full_clean()
+        for target in changed:
+            target._changelog_message = "Switch Comparison: copied from the live switch"
             target.save()
+            # Again, because a permission can depend on the values that were just changed.
+            self._require_change_permission(target)
+        # Logged only now: an error above rolls back everything, but not the log.
+        for target, lines in changed.items():
             self.log_success(f"{self._done}. " + ", ".join(lines), obj=target)
 
     def _require_change_permission(self, target: Device | Interface) -> None:

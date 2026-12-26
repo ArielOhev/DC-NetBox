@@ -86,9 +86,11 @@ class SwitchComparisonTest(TestCase):
         cls.allow("view", Device, Interface)
 
     @classmethod
-    def allow(cls, action: str, *models: type) -> None:
-        """Give the user a permission on some models."""
-        permission = ObjectPermission.objects.create(name=action, actions=[action])
+    def allow(cls, action: str, *models: type, **constraints: object) -> None:
+        """Give the user a permission on some models, limited by the constraints."""
+        permission = ObjectPermission.objects.create(
+            name=action, actions=[action], constraints=constraints or None
+        )
         permission.object_types.set(ObjectType.objects.get_for_model(model) for model in models)
         permission.users.add(cls.user)
 
@@ -130,6 +132,10 @@ class SwitchComparisonTest(TestCase):
         self.assertEqual(self.device.name, "OLD")
         self.assertEqual((self.spare.enabled, self.spare.description), (True, "Old text"))
         self.assertFalse(ObjectChange.objects.exists())
+
+    def assert_no_success(self) -> None:
+        """Check that the log of a failed run does not claim an update."""
+        self.assertNotIn("Updated", "".join(line["message"] for line in self.script.messages))
 
     def test_report_changes_nothing(self) -> None:
         """All differences are shown, and the question lists only the three safe ones."""
@@ -238,6 +244,46 @@ class SwitchComparisonTest(TestCase):
         with self.assertRaisesMessage(AbortScript, "NetBox refused the update"):
             self.run_script("yes", code)
         self.assert_unchanged()
+        self.assert_no_success()
+
+    def test_permission_that_the_change_would_bypass(self) -> None:
+        """The user may change ports only while they are enabled, so not shut one down."""
+        self.allow("change", Device)
+        self.allow("change", Interface, enabled=True)
+        code = self.shown_code(self.run_script()[1])
+        with self.assertRaisesMessage(AbortScript, "You may not change Gi0/2"):
+            self.run_script("yes", code)
+        self.assert_unchanged()
+        self.assert_no_success()
+
+    def test_long_description_does_not_block_the_rename(self) -> None:
+        """IOS accepts a longer description than NetBox."""
+        self.allow("change", Device, Interface)
+        interfaces = OUTPUTS["show interfaces"].replace("Spare", "x" * 230)
+        outputs = {**OUTPUTS, "show interfaces": interfaces}
+        code = self.shown_code(self.run_script(outputs=outputs)[1])
+        output, _ = self.run_script("yes", code, outputs)
+        self.device.refresh_from_db()
+        self.spare.refresh_from_db()
+        self.assertEqual((self.device.name, self.spare.description), ("LAB-SW", "Old text"))
+        self.assertIn("x" * 230, output)
+
+    def test_planned_cable_behind_a_bridge(self) -> None:
+        """Only the cable of the port itself counts, not one behind a bridged far end."""
+        far = Interface.objects.get(device__name="TOR-A", name="Gi1/0")
+        fields = {"device": far.device, "type": "1000base-t"}
+        bridge = Interface.objects.create(name="br0", **fields)
+        other = Interface.objects.create(name="Gi1/1", **fields)
+        Cable(a_terminations=[bridge], b_terminations=[other], status="planned").save()
+        Interface.objects.filter(pk=far.pk).update(bridge=bridge)
+        output, _ = self.run_script()
+        self.assertNotIn("planned", output)
+        Cable.objects.get(terminations__interface=far).delete()
+        near = Interface.objects.get(device=self.device, name="Gi0/1")
+        far.refresh_from_db()
+        Cable(a_terminations=[near], b_terminations=[far], status="planned").save()
+        output, _ = self.run_script()
+        self.assertIn("marked planned", output)
 
     def test_login_is_never_shown(self) -> None:
         """Neither the user name nor the password is in the output or the log."""

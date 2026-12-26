@@ -14,3 +14,5 @@ pysnmp==7.1.38
 netmiko==4.8.0
 ntc-templates==9.4.1
 paramiko==4.0.0
+# Reads .env for docker/switch_env.py.
+python-dotenv==1.2.4

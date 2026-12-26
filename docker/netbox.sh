@@ -100,18 +100,17 @@ sync_plugin_files() {
 write_switch_login() {
   # Copies the login of the lab switch from .env to an env file that only netbox-worker
   # gets. After a change in .env, "up" starts the worker again with the new values.
-  local repo_env="${SCRIPT_DIR}/../.env" file="${NBD_DIR}/env/switch.env" name value
+  local repo_env="${SCRIPT_DIR}/../.env" file="${NBD_DIR}/env/switch.env"
   [[ -f "${repo_env}" ]] || return 0
-  (
-    umask 077
-    for name in SWITCH_USERNAME SWITCH_PASSWORD LAB_RANGE; do
-      value="$(sed -n "s/^${name}=//p" "${repo_env}" | tail -n 1)"
-      if [[ "${value}" =~ ^\"(.*)\"$ || "${value}" =~ ^\'(.*)\'$ ]]; then
-        value="${BASH_REMATCH[1]}"
-      fi
-      printf '%s=%s\n' "${name}" "${value}"
-    done > "${file}"
-  )
+  # Written aside first, so a failure does not leave an empty login behind.
+  if (umask 077 && "${DOCKER[@]}" run --rm -i --entrypoint /opt/netbox/venv/bin/python "${IMAGE}" \
+    -c "$(cat "${SCRIPT_DIR}/switch_env.py")" < "${repo_env}" > "${file}.new"); then
+    mv "${file}.new" "${file}"
+  else
+    rm -f "${file}.new"
+    echo "The switch login was not read from .env. If the image is old, run: ./docker/netbox.sh build" >&2
+    exit 1
+  fi
 }
 
 stop_outdated() {
