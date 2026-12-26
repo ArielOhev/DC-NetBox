@@ -70,6 +70,14 @@ def read_token(env: dict[str, str | None], name: str) -> str:
     return "" if "replace_with" in token else token
 
 
+def open_session(token: str, verify: bool) -> requests.Session:
+    """Return a session for the NetBox API."""
+    session = requests.Session()
+    session.headers["Authorization"] = f"Bearer {token}"
+    session.verify = verify
+    return session
+
+
 # --- Through MCP -----------------------------------------------------------
 
 
@@ -162,10 +170,8 @@ async def mcp_facts(client: Client) -> Facts:
 # --- Direct read of the API ------------------------------------------------
 
 
-def direct_facts(url: str, token: str) -> Facts:
+def direct_facts(url: str, session: requests.Session) -> Facts:
     """Collect the same facts straight from the NetBox API."""
-    session = requests.Session()
-    session.headers["Authorization"] = f"Bearer {token}"
 
     def read(endpoint: str, **params: Any) -> list[dict]:
         rows: list[dict] = []
@@ -253,26 +259,39 @@ def direct_facts(url: str, token: str) -> Facts:
 # --- Checks ----------------------------------------------------------------
 
 
-def check_no_write(url: str, token: str) -> str:
-    """Return a problem if the token can write, else an empty string.
+def check_no_write(url: str, token: str, mcp: requests.Session, main: requests.Session) -> str:
+    """Return a problem if the MCP token can write, else an empty string.
 
-    The body is empty, so NetBox cannot create anything from it: it answers 403
+    First its write flag, read with the main token: a 403 alone can also mean
+    that only the permission to add tags is missing. Then a real request. Its
+    body is empty, so NetBox cannot create anything from it: it answers 403
     when the token may not write, and 400 when it may.
     """
-    session = requests.Session()
-    session.headers["Authorization"] = f"Bearer {token}"
+    can_write = "NETBOX_MCP_TOKEN can write. Switch off Write enabled on this token in NetBox"
     # NetBox also answers 403 to an invalid token, so check first that it can read.
-    status = session.get(f"{url}/api/dcim/sites/?limit=1", timeout=10).status_code
+    status = mcp.get(f"{url}/api/dcim/sites/?limit=1", timeout=10).status_code
     if status != 200:
         return f"NETBOX_MCP_TOKEN cannot read from NetBox (HTTP {status})"
-    status = session.post(f"{url}/api/extras/tags/", json={}, timeout=10).status_code
+
+    # A v2 token is nbt_<public key>.<secret>; only the public key is sent here.
+    public_key = token.removeprefix("nbt_").partition(".")[0]
+    answer = main.get(f"{url}/api/users/tokens/", params={"key": public_key}, timeout=10)
+    rows = answer.json()["results"] if answer.ok else []
+    flags = [row.get("write_enabled") for row in rows if row.get("key") == public_key]
+    if flags == [True]:
+        return can_write
+    if flags != [False]:
+        return "The write flag of NETBOX_MCP_TOKEN could not be read with the main token"
+
+    status = mcp.post(f"{url}/api/extras/tags/", json={}, timeout=10).status_code
     if status == 400:
-        return "NETBOX_MCP_TOKEN can write. Replace it with a token without write permission"
+        return can_write
     return "" if status == 403 else f"Unexpected answer to the write test (HTTP {status})"
 
 
-async def read_through_mcp() -> tuple[dict[str, bool], Facts]:
-    """Start the server like a client does; return its tools and the facts."""
+async def read_through_mcp() -> tuple[dict[str, bool], Facts, float]:
+    """Start the server like a client does; return its tools, the facts and the seconds."""
+    started = time.monotonic()
     with tempfile.TemporaryFile("w+") as log:
         transport = StdioTransport(
             command=str(LAUNCHER),
@@ -289,7 +308,8 @@ async def read_through_mcp() -> tuple[dict[str, bool], Facts]:
                     tool.name: bool(tool.annotations and tool.annotations.read_only_hint)
                     for tool in await client.list_tools()
                 }
-                return tools, await mcp_facts(client)
+                facts = await mcp_facts(client)
+            return tools, facts, time.monotonic() - started
         except TimeoutError:
             fail(f"The MCP server did not finish within {MAX_SECONDS} s.")
         except Exception as error:
@@ -324,7 +344,6 @@ def describe(facts: Facts) -> dict[str, str]:
 
 def main() -> None:
     """Run all checks; exit 1 when any of them fails."""
-    started = time.monotonic()
     env = dotenv_values(REPO_ROOT / ".env")
     url = (env.get("NETBOX_URL") or "").rstrip("/")
     mcp_token, main_token = (read_token(env, n) for n in ("NETBOX_MCP_TOKEN", "NETBOX_TOKEN"))
@@ -336,6 +355,10 @@ def main() -> None:
     if not url or not main_token:
         fail("NETBOX_URL and NETBOX_TOKEN are needed in .env for the direct read.")
 
+    # The same default as the other scripts when the line is missing.
+    verify = (env.get("NETBOX_SSL_VERIFY") or "true").lower() == "true"
+    main_session = open_session(main_token, verify)
+
     failures = 0
 
     def report(title: str, problem: str = "") -> None:
@@ -344,9 +367,12 @@ def main() -> None:
         print(f"[{'FAIL' if problem else 'OK'}] {title}" + (f": {problem}" if problem else ""))
 
     try:
-        report("The MCP token cannot write", check_no_write(url, mcp_token))
-        tools, through_mcp = asyncio.run(read_through_mcp())
-        direct = direct_facts(url, main_token)
+        report(
+            "The MCP token cannot write",
+            check_no_write(url, mcp_token, open_session(mcp_token, verify), main_session),
+        )
+        tools, through_mcp, seconds = asyncio.run(read_through_mcp())
+        direct = direct_facts(url, main_session)
     except requests.RequestException as error:
         fail(f"The direct read of NetBox failed: {error}")
 
@@ -369,9 +395,8 @@ def main() -> None:
     if ends != UPS:
         report(f"{SERVER} is fed by both UPS", f"it ends at {', '.join(sorted(ends)) or 'nothing'}")
 
-    seconds = time.monotonic() - started
     report(
-        f"MCP checked in {seconds:.1f} s",
+        f"MCP read in {seconds:.1f} s",
         f"the limit is {MAX_SECONDS} s" if seconds > MAX_SECONDS else "",
     )
     sys.exit(1 if failures else 0)

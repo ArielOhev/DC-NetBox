@@ -20,8 +20,8 @@
 
 ## MCP server
 
-- **Own token.** `NETBOX_MCP_TOKEN` is created without write permission. The server has no tools that write, but the token is what guarantees it: NetBox refuses the write, whatever the client asks for. `scripts/verify.sh` checks this with an empty request that cannot create anything.
-- **The main token is kept away from it.** The server looks for its token under the name `NETBOX_TOKEN`, which is the name of our main token, and it also reads a `.env` file from the folder it runs in. `scripts/netbox_mcp.sh` therefore empties the environment, passes only the URL and the MCP token, and runs the server outside the repo. If the MCP token is missing, the script stops; it never falls back to the main one.
+- **Own token.** `NETBOX_MCP_TOKEN` is created without write permission. The server has no tools that write, but the token is what guarantees it: NetBox refuses the write, whatever the client asks for. `scripts/verify.sh` checks the write flag of the token, and sends an empty request that cannot create anything.
+- **The main token is kept away from it.** The server looks for its token under the name `NETBOX_TOKEN`, which is the name of our main token, and it also reads a `.env` file from the folder it runs in. `scripts/netbox_mcp.sh` therefore empties the environment, passes only the URL, the certificate setting and the MCP token, and runs the server outside the repo. If the MCP token is missing, the script stops; it never falls back to the main one.
 - **What is read leaves the lab.** Every answer from NetBox is sent to the AI service behind the MCP client: names, IP addresses, serial numbers, comments, and also the change log and user names, as far as the owner of the token may view them. Do not connect it to a NetBox with data that may not leave the organization.
 - **No open port.** The client starts the server on `dc-lab-srv` and talks to it over stdio. The client configuration holds the path of the script and no token.
 

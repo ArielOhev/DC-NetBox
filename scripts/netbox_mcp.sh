@@ -2,10 +2,10 @@
 # Start the read-only NetBox MCP server (netbox-mcp-server) over stdio.
 # An MCP client starts this script; it is not meant to be run by hand.
 #
-# Only NETBOX_URL and NETBOX_MCP_TOKEN are read from .env. The server looks for
-# a variable named NETBOX_TOKEN, which is the name of our main token, and also
-# reads a file named .env from the folder it runs in. So the environment is
-# emptied first, and the server runs in / instead of the repo.
+# Only NETBOX_URL, NETBOX_SSL_VERIFY and NETBOX_MCP_TOKEN are read from .env.
+# The server looks for a variable named NETBOX_TOKEN, which is the name of our
+# main token, and also reads a file named .env from the folder it runs in. So
+# the environment is emptied first, and the server runs in / instead of the repo.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
@@ -29,6 +29,9 @@ url="$(read_env NETBOX_URL)"
 token="$(read_env NETBOX_MCP_TOKEN)"
 # NetBox's "Copy" button copies "Bearer nbt_...": accept the token with or without it.
 token="${token#Bearer }"
+# Like the other scripts: verify the certificate when the line is missing.
+ssl_verify="$(read_env NETBOX_SSL_VERIFY)"
+[[ "${ssl_verify:=true}" == [Tt][Rr][Uu][Ee] ]] && ssl_verify=true || ssl_verify=false
 
 [[ -n "${url}" ]] || fail "NETBOX_URL is empty in .env."
 if [[ -z "${token}" || "${token}" == *replace_with* ]]; then
@@ -39,7 +42,7 @@ while IFS= read -r name; do
   unset "${name}"
 done < <(compgen -e)
 
-export NETBOX_URL="${url}" NETBOX_TOKEN="${token}"
+export NETBOX_URL="${url}" NETBOX_TOKEN="${token}" VERIFY_SSL="${ssl_verify}"
 export TRANSPORT=stdio ENABLE_PLUGIN_DISCOVERY=false LOG_LEVEL=WARNING
 
 cd /
