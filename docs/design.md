@@ -221,6 +221,26 @@ Python builds `DC1` from scratch and reconciles discovery data. Ansible uses Net
 | Onboard a single device from a template | Ansible | How a DC engineer adds a device on day 2 |
 | Dynamic inventory and audit reports | Ansible (`nb_inventory`) | Pulls devices by site, role and model, with no static hosts file |
 
+### MCP server (`scripts/netbox_mcp.sh`)
+
+An MCP client can answer questions about the lab in plain language from the live NetBox. It uses the official [`netbox-mcp-server`](https://github.com/netboxlabs/netbox-mcp-server) from NetBox Labs, pinned to `1.6.0`. It is read-only, runs over stdio on `dc-lab-srv`, and has its own token. See [SECURITY.md](SECURITY.md#mcp-server) for the token and for what leaves the lab.
+
+Setup: install `requirements.txt` in `.venv`, put a token without write permission in `.env` as `NETBOX_MCP_TOKEN`, and add the script to the user settings of the MCP client:
+
+```json
+{"mcpServers": {"netbox": {"command": "/home/ariel/DC-Netbox-Lab/scripts/netbox_mcp.sh"}}}
+```
+
+Example questions:
+
+1. How many racks and devices are there, by role?
+2. What does `A02-left-PDU` feed directly?
+3. Trace the power of `dc1-p1-a3-dell-srv01`, from its power supplies up to both UPS.
+4. Which devices are cabled directly to `dc1-z01-hdf01`?
+5. Which rack has the most free U, and how many? (A unit counts as free when it is empty from the front and from the rear. More than one rack can share the first place.)
+
+`./scripts/verify.sh` reads the facts behind these questions through MCP and compares them with a separate read of the NetBox API. It checks the data, not the wording of the client: an AI model can still draw a wrong conclusion from correct data, so check an answer in NetBox before acting on it.
+
 ---
 
 ## 7. Stages & Gates
