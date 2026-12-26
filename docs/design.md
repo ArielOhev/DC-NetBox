@@ -83,7 +83,7 @@ NetBox calculates a rack's Power Utilization only from Power Feeds that are assi
 
 The consequence: `A01` and `A02` do not depend on a UPS or a busway. A simulated UPS failure does not affect them.
 
-`A02-right-PDU` is a different model on purpose: a single-phase `AP8959EU3` instead of an `AP8886`. It was used to test switching an outlet off and on over SNMP. Its outlet numbers in NetBox differ from the inventory sheet, so do not run `create_server_power_cables.py --move A02-right-PDU`.
+`A02-right-PDU` is a different model on purpose: a single-phase `AP8959EU3` instead of an `AP8886`. It was used to test switching an outlet off and on over SNMP. Its outlets are numbered differently from an `AP8886`, so in `A02` the outlets on the right differ from those on the left.
 
 #### Balance between the phases
 
@@ -106,7 +106,7 @@ python scripts/create_server_power_cables.py --inventory /tmp/previous.xlsx --mo
 
 ### Modeling decisions
 
-- **Building supply is a Power Panel + Power Feed, separate from the UPS.** Each side has its own main switchboard (`Power-A`, `Power-B`) at Location `DC01` (building level, not the server room), each with one Power Feed cabled into its UPS's `Input` power port, and one for the PDU on its side of `A01` and of `A02`. Two separate switchboards, rather than one panel with two feeds, means there is no single point of failure above the UPS, as in a real 2N / Tier III-IV design. The building panels, feeds and their 6 cables are set up by hand in the NetBox UI, not by a script; `scripts/create_power_infrastructure.py` knows their names only so its old-model teardown never deletes them.
+- **Building supply is a Power Panel + Power Feed, separate from the UPS.** Each side has its own main switchboard (`Power-A`, `Power-B`) at Location `DC01` (building level, not the server room), each with one Power Feed cabled into its UPS's `Input` power port, and one for the PDU on its side of `A01` and of `A02`. Two separate switchboards, rather than one panel with two feeds, means there is no single point of failure above the UPS, as in a real 2N / Tier III-IV design. `scripts/create_power_infrastructure.py` creates the panels and the 6 feeds, and `scripts/create_power_cables.py` connects them. Which racks are fed directly is set in one place, `DIRECT_FEED_RACKS`.
 - **Feed spec:** AC, 3-phase, 400V, 630A breaker. The `UPS-A/B` DeviceType (Galaxy VL 200kVA) draws ~289A at 400V three-phase (200,000W / (400V × √3)), so the breaker is sized with roughly 2.2x headroom over that draw, to cover battery charging and inrush, at a max utilization of 80%. NetBox requires a feed type: A is `primary`, B is `redundant`, which is only NetBox's label; both sides stay Active-Active.
 - **Feed utilization comes from `allocated_draw`.** NetBox 4.7 shows a feed's load by walking the chain down from the UPS `Input` port and summing each device power port's `allocated_draw` (any port with its own draw values set stops the walk there). Until the end devices' power ports have `allocated_draw` set, the feeds show 0VA, which is missing data, not a broken chain.
 - **Device power draw** is split evenly across each device's power ports (one value per PSU for dual-PSU devices) and set on both `maximum_draw` and `allocated_draw`. Passive gear (ODFs, patch panels, KVM consoles) and blade servers (which draw through their chassis, not their own port) stay at 0/unset.

@@ -44,13 +44,8 @@ python scripts/create_device_roles.py           # device roles and colors
 python scripts/assign_rack_types.py             # rack models
 python scripts/assign_tia942_tags.py            # TIA-942 area of each rack
 python scripts/create_devices.py                # all devices, from the Excel plan
-python scripts/create_power_infrastructure.py   # UPS, busways and rack PDUs
-python scripts/create_power_cables.py           # UPS to busway to PDU
-```
-
-The building side is done by hand in NetBox. Create the two main boards and their six power feeds, with the names and values from [the design document](design.md#4-power-chain--audit-model). Then delete the four cables from the busways to `A01` and `A02`, and connect the six feeds. After that:
-
-```bash
+python scripts/create_power_infrastructure.py   # building feeds, UPS, busways and rack PDUs
+python scripts/create_power_cables.py           # building feeds to UPS to busway to PDU
 python scripts/sync_device_components.py        # panel ports and power draw
 python scripts/create_server_power_cables.py    # PDU to every power supply
 python scripts/assign_management_ips.py         # management interfaces and addresses
