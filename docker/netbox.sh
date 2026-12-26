@@ -90,6 +90,28 @@ sync_plugin_files() {
   # Our own plugin's source, a clean copy so deleted files do not linger.
   rm -rf "${NBD_DIR}/plugins"
   cp -r "${SCRIPT_DIR}/../plugins" "${NBD_DIR}/plugins"
+  # Code that the switch comparison script shares with the command line.
+  rm -rf "${NBD_DIR}/switch_comparison"
+  mkdir "${NBD_DIR}/switch_comparison"
+  cp "${SCRIPT_DIR}/../discovery/switch_drift.py" "${SCRIPT_DIR}/../discovery/switch_ssh.py" \
+    "${NBD_DIR}/switch_comparison/"
+}
+
+write_switch_login() {
+  # Copies the login of the lab switch from .env to an env file that only netbox-worker
+  # gets. After a change in .env, "up" starts the worker again with the new values.
+  local repo_env="${SCRIPT_DIR}/../.env" file="${NBD_DIR}/env/switch.env" name value
+  [[ -f "${repo_env}" ]] || return 0
+  (
+    umask 077
+    for name in SWITCH_USERNAME SWITCH_PASSWORD LAB_RANGE; do
+      value="$(sed -n "s/^${name}=//p" "${repo_env}" | tail -n 1)"
+      if [[ "${value}" =~ ^\"(.*)\"$ || "${value}" =~ ^\'(.*)\'$ ]]; then
+        value="${BASH_REMATCH[1]}"
+      fi
+      printf '%s=%s\n' "${name}" "${value}"
+    done > "${file}"
+  )
 }
 
 stop_outdated() {
@@ -139,6 +161,7 @@ up() {
   need_install
   need_image
   sync_plugin_files
+  write_switch_login
   cp "${SCRIPT_DIR}/docker-compose.override.yml" "${NBD_DIR}/docker-compose.override.yml"
   echo ">> Pulling images (first time takes a few minutes)"
   compose pull --quiet

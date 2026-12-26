@@ -13,7 +13,8 @@
 #   source scripts/load_env.sh
 #   ansible-playbook playbooks/gather_switch_facts.yml
 - name: Gather live IOS facts over SSH from Diode-discovered switches
-  hosts: "{{ target_hosts | default('Switch_Test') }}"
+  # By tag and not by name, because the name of the switch may change.
+  hosts: "{{ target_hosts | default('tags_diode-discovered') }}"
   connection: local
   gather_facts: false
 
@@ -36,7 +37,7 @@
           - "'replace_with' not in switch_pass"
         fail_msg: >-
           Missing management IP from NetBox nb_inventory (target_ip={{ target_ip | default('empty') }})
-          or SWITCH_USERNAME/SWITCH_PASSWORD in .env. Ensure Switch_Test was discovered by Diode
+          or SWITCH_USERNAME/SWITCH_PASSWORD in .env. Ensure the switch was discovered by Diode
           and `source scripts/load_env.sh` was run.
 
     - name: Pull live `show version` facts over SSH from {{ inventory_hostname }} ({{ target_ip }})

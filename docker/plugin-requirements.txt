@@ -8,3 +8,9 @@ netbox-rack-design==1.2.2
 # Not a plugin: SNMP library for NetBox custom scripts. It has to be in this
 # image because netbox-worker, which runs the scripts, uses the same image.
 pysnmp==7.1.38
+
+# Not plugins either: SSH to the lab switch, for netbox_scripts/switch_comparison.py.
+# The same versions as in requirements.txt, which says why paramiko stays at 4.0.0.
+netmiko==4.8.0
+ntc-templates==9.4.1
+paramiko==4.0.0

@@ -35,6 +35,7 @@ from switch_drift import (  # noqa: E402
     to_markdown,
     to_text,
 )
+from switch_ssh import require_lab_address  # noqa: E402
 
 OUTPUTS = {
     command: (HERE / "samples" / f"{command.replace(' ', '_')}.txt").read_text(encoding="utf-8")
@@ -76,7 +77,8 @@ class CompareTest(unittest.TestCase):
     def check(self, documented: Device, *expected: tuple[str, str, str, str]) -> Result:
         """Compare with the samples and check all differences."""
         result = compare(documented, self.live)
-        self.assertEqual(result.differences, [Difference(*line) for line in expected])
+        lines = [(diff.where, diff.what, diff.netbox, diff.switch) for diff in result.differences]
+        self.assertEqual(lines, list(expected))
         return result
 
     def test_no_difference(self) -> None:
@@ -242,6 +244,48 @@ class CompareTest(unittest.TestCase):
         self.assertIn("without naming the other end", "\n".join(result.notes))
 
 
+class UpdateTest(unittest.TestCase):
+    """What an approved update may copy to NetBox."""
+
+    def setUp(self) -> None:
+        self.live = parse_switch(OUTPUTS)
+
+    def test_only_name_description_and_state(self) -> None:
+        """Everything else stays with a person."""
+        documented = replace(DOCUMENTED, hostname="OLD", serial="OTHER", model="C9300")
+        documented = replace(documented, ports=(*documented.ports, Port("Gi1/0")))
+        documented = with_port(documented, "Gi0/2", enabled=True, description="Old")
+        documented = with_port(documented, "Vlan10", addresses=frozenset())
+        documented = with_port(documented, "Gi0/1", peers=())
+        result = compare(documented, self.live)
+        self.assertEqual(len(result.differences), 8)
+        self.assertEqual(
+            [(diff.where, diff.update_field, diff.update_value) for diff in result.updates],
+            [
+                ("Switch", "name", "LAB-SW"),
+                ("GigabitEthernet0/2", "enabled", False),
+                ("GigabitEthernet0/2", "description", "Spare"),
+            ],
+        )
+
+    def test_removed_description(self) -> None:
+        """A description that was removed on the switch is an update to an empty text."""
+        documented = with_port(DOCUMENTED, "Gi0/3", description="Old")
+        (update,) = compare(documented, self.live).updates
+        self.assertEqual((update.update_field, update.update_value), ("description", ""))
+
+    def test_code(self) -> None:
+        """The code is stable, and is another one after any change or on another switch."""
+
+        def code(address: str = "192.0.2.10", **changes: str) -> str:
+            documented = replace(DOCUMENTED, **{"hostname": "OLD", **changes})
+            return compare(documented, self.live).code(address)
+
+        others = {code(hostname="OLDER"), code(serial="OTHER"), code("192.0.2.11")}
+        self.assertEqual(code(), code())
+        self.assertEqual(len(others - {code()}), 3)
+
+
 class NameTest(unittest.TestCase):
     """Short and long interface names."""
 
@@ -399,7 +443,12 @@ class ExitCodeTest(unittest.TestCase):
         """Run the script with both sides replaced and without writing a report."""
         with (
             mock.patch.object(sys, "argv", ["check_switch_drift.py"]),
-            mock.patch.dict("os.environ", LAB_RANGE="192.0.2.1-192.0.2.20"),
+            mock.patch.dict(
+                "os.environ",
+                LAB_RANGE="192.0.2.1-192.0.2.20",
+                SWITCH_USERNAME="user",
+                SWITCH_PASSWORD="secret",
+            ),
             mock.patch.object(Path, "write_text"),
             mock.patch.object(Path, "mkdir"),
             mock.patch.multiple(check_switch_drift, **patches),
@@ -446,10 +495,9 @@ class ExitCodeTest(unittest.TestCase):
         for spec, accepted in (("192.0.2.1-20", True), ("", False), ("lab", False)):
             with (
                 self.subTest(spec=spec),
-                mock.patch.dict("os.environ", LAB_RANGE=spec),
                 contextlib.nullcontext() if accepted else self.assertRaises(DriftError),
             ):
-                check_switch_drift.require_lab_address("192.0.2.10")
+                require_lab_address("192.0.2.10", spec)
 
 
 class CableStatusTest(unittest.TestCase):
