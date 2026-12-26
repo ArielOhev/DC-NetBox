@@ -263,6 +263,38 @@ Example questions:
 
 `./scripts/verify.sh` reads the facts behind these questions through MCP and compares them with a separate read of the NetBox API. It checks the data, not the wording of the client: an AI model can still draw a wrong conclusion from correct data, so check an answer in NetBox before acting on it.
 
+### Switch comparison (`discovery/check_switch_drift.py`)
+
+Shows what changed on a live switch without being documented. The script logs in to `Switch_Test` over SSH, reads the same facts from NetBox, and lists every difference. It is read-only on both sides and never decides which side is right. See [SECURITY.md](SECURITY.md#switch-comparison) for the login.
+
+```bash
+.venv/bin/python discovery/check_switch_drift.py          # EVE-NG and Switch_Test must be running
+```
+
+An example of the report, with invented names. The same report is saved as Markdown in `reports/`:
+
+```text
+Where               What         NetBox says  The switch says
+------------------  -----------  -----------  -------------------------------------------------
+GigabitEthernet0/1  Cable        no cable     connected to TOR-A.example.net GigabitEthernet1/0
+GigabitEthernet0/2  Port state   enabled      shut down
+GigabitEthernet0/2  Description  empty        Spare
+
+Not a difference:
+  - GigabitEthernet0/0: 2 neighbors (CORE-A.example.net GigabitEthernet0/3, CORE-B.example.net GigabitEthernet0/3). This is a shared segment, not a cable, so it is not compared.
+
+3 differences. A person decides which side is right.
+```
+
+- **Compared:** hostname, serial number, model, and for each port whether it exists, enabled or shut down, description, IPv4 addresses and cable. Short and long port names (`Gi0/1`, `GigabitEthernet0/1`) are the same port.
+- **Cables** are compared with the neighbors that the switch sees over CDP, and LLDP when it is on. NetBox follows a cable through the patch panels, so both sides name the equipment at the far end.
+- **More than one neighbor** on a port means a shared segment, such as the uplink to `Cloud0`. It is listed under "Not a difference". When only one of its neighbors is running, it looks like a cable, so start all the switches first.
+- **No neighbor** on a port with a cable in NetBox is a difference only when the far end is a switch. A server does not announce itself, so its cable is listed as not confirmed.
+- **Not reported:** VLANs, IPv6, counters, and a link that is down by itself.
+- **Exit code:** `0` no difference, `1` differences, `2` not compared, for example when the switch or NetBox cannot be reached or an answer is not understood.
+
+The comparison (`discovery/switch_drift.py`) is separate from the SSH and NetBox access, so `./scripts/verify.sh` tests it with saved output. The live comparison is not part of `verify.sh`, because EVE-NG is usually off.
+
 ---
 
 ## 7. Stages & Gates
