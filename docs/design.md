@@ -164,12 +164,12 @@ The example design `DEMO-A02-to-B01` moves `dc1-p1-a2-dell-srv02` (1.4 kW, 2U, 2
 | `A02` | 5,966 W | 4,566 W | 17,736 W, the two Power Feeds of the rack together |
 | `B01` | 2,896 W | 4,296 W | 22,000 W, from `power_capacity_default_w` |
 
-- **Load:** `allocated_draw`, or `maximum_draw` when it is empty, with a warning at 80%, like the other tools here. PDUs add nothing, and blades are counted through their chassis.
-- **Capacity:** a rack with its own Power Feeds (`A01`, `A02`) gets the sum of their available power, which NetBox has already reduced to 40% of each breaker. All other racks have no feed, so they get 22 kW: what one `AP8886` can carry, since one side of a 2N rack has to carry everything.
+- **Load:** `allocated_draw`, or `maximum_draw` when it is empty, with a warning at 80%, like the other tools here. PDUs add nothing (`power_exclude_roles`), and blades are counted through their chassis.
+- **Capacity:** a rack with its own Power Feeds (`A01`, `A02`) gets the available power of both feeds together. Each feed is limited to 40% of its breaker (8,868 W), to leave room for the other side, so the sum of 17,736 W is what **one** side can carry at 80% of its breaker. It is not the limit of `A02`, because `A02-right-PDU` itself can carry only 3,700 W. All other racks have no feed, so they get 22 kW: what one `AP8886` can carry, since one side of a 2N rack has to carry everything.
 - **Limit: the rack is compared as a whole, not per PDU.** `A02` is green here, but `A02-right-PDU` is a 3.7 kW model that already runs at 81%. If `A02-left-PDU` fails it would have to carry 5.97 kW (161%), and still 4.57 kW (123%) after the move in the example. Use [Simulate Impact](#simulate-impact-pluginsnetbox-impact-simulation) on the PDU to see this; it works on the live data, not on a draft.
-- **Backups:** the plugin adds tables to the database. A backup from before the installation can only be restored into an empty database, not over one that has these tables.
+- **Backups:** the plugin adds tables to the database. `./docker/netbox.sh restore` empties the database and loads the backup in one transaction, so a backup from before the installation also works: NetBox creates the missing tables again when it starts, and the designs are gone. If the restore fails, the data stays as it was.
 
-`./scripts/verify.sh` checks the plugin version, that the example is still a draft, that its server is still in `A02`, and the projected power against a separate sum of the power ports.
+`./scripts/verify.sh` checks the plugin version. When the example design exists it also checks that it is still a draft, that its server is still in `A02`, and the projected power against a separate sum of the power ports.
 
 ### PDU outlet control (`netbox_scripts/pdu_outlet_control.py`)
 

@@ -41,6 +41,9 @@ PLUGINS_CONFIG = {
         # allocated_draw, or maximum_draw when it is empty, like our other tools.
         "power_draw_basis": "allocated",
         "power_warn_pct": 80,
+        # They pass the power on and draw nothing themselves. Most of our rack PDUs
+        # have the role "power"; the default of the plugin covers only "pdu".
+        "power_exclude_roles": ["pdu", "power", "ups", "busway"],
     },
     "netbox_diode_plugin": {
         # Where the Diode server (its own Compose stack, see docker/diode.sh)

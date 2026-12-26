@@ -40,6 +40,8 @@
 ## Rack editor
 
 - Planning and applying are separate permissions. A planner needs view permission on the racks and devices, and add, change and delete on the designs and placements of the plugin. Apply also needs the NetBox permissions to add, change or delete devices, depending on the plan, so give those only to people who may change the live data.
+- A planner can approve their own design: the status is an ordinary field. The device permissions are the real gate, not the approval.
+- When two designs claim the same unit, name or device, the message names the other design, also to a user who may not view it.
 
 ## PDU outlet control
 
