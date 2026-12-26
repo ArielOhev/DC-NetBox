@@ -6,19 +6,24 @@ manage.py simulate_impact UPS-A B05-right-PDU
 import json
 import time
 
-from dcim.models import Device
+from dcim.models import Device, Interface
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from ...impact.engine import simulate
-from ...report import EquipmentRow, build_power_report
+from ...report import EquipmentRow, build_network_report, build_power_report
 from ...topology import load_topology
 
 
 def _names(rows: list[EquipmentRow]) -> list[str]:
     """Return the device names of a table."""
     return [str(row.device) for row in rows]
+
+
+def _port(interface: Interface) -> str:
+    """Return one end of a link as device and port."""
+    return f"{interface.device} {interface.name}"
 
 
 class Command(BaseCommand):
@@ -45,6 +50,7 @@ class Command(BaseCommand):
             topology = load_topology()
             impact = simulate(topology, found.values())
             report = build_power_report(impact, topology.power, Device.objects.all())
+            network = build_network_report(impact, Device.objects.all(), Interface.objects.all())
         seconds = time.perf_counter() - started
 
         result = {
@@ -58,6 +64,14 @@ class Command(BaseCommand):
                 str(row.device): [round(row.before_kw, 3), round(row.after_kw, 3)]
                 for row in report.loads
             },
+            "links_down": [
+                [_port(row.near), _port(row.far) if row.far else None] for row in network.links_down
+            ],
+            "isolated": [str(row.device) for row in network.isolated],
+            "reduced": {
+                str(row.device): [row.links.before, row.links.after] for row in network.reduced
+            },
+            "open_paths": [_port(row.interface) for row in network.open_paths],
             "queries": len(queries),
             "seconds": round(seconds, 3),
         }

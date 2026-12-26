@@ -13,12 +13,9 @@ class SimulationForm(forms.Form):
         queryset=Device.objects.none(),
         required=False,
         label="Also failed",
-        query_params={"power_outlets": "true"},
     )
 
     def __init__(self, *args: object, user: User, **kwargs: object) -> None:
-        """Accept only power path devices that this user may view."""
+        """Accept only devices that this user may view."""
         super().__init__(*args, **kwargs)
-        self.fields["also_failed"].queryset = Device.objects.restrict(user, "view").filter(
-            power_outlet_count__gt=0
-        )
+        self.fields["also_failed"].queryset = Device.objects.restrict(user, "view")

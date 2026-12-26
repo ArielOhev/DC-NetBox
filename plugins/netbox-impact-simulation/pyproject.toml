@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "netbox-impact-simulation"
 version = "0.1.0"
-description = "Read-only NetBox tab that shows what fails when a UPS, busway or rack PDU fails"
+description = "Read-only NetBox tab that shows what fails with a power, network or server device"
 requires-python = ">=3.12"
 
 [tool.setuptools.packages.find]
