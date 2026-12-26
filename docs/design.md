@@ -292,7 +292,7 @@ Example questions:
 
 ### Switch comparison (`discovery/check_switch_drift.py`)
 
-Shows what changed on a live switch without being documented. The script logs in to `Switch_Test` over SSH, reads the same facts from NetBox, and lists every difference. It is read-only on both sides and never decides which side is right. See [SECURITY.md](SECURITY.md#switch-comparison) for the login.
+Shows what changed on a live switch without being documented. The script logs in to `Switch_Test` over SSH, reads the same facts from NetBox, and lists every difference. The command below is read-only on both sides and never decides which side is right; [the NetBox script](#in-the-netbox-ui-with-an-update-after-approval-netbox_scriptsswitch_comparisonpy) can also update NetBox after an approval. See [SECURITY.md](SECURITY.md#switch-comparison) for the login.
 
 ```bash
 .venv/bin/python discovery/check_switch_drift.py          # EVE-NG and Switch_Test must be running
@@ -322,7 +322,24 @@ Not a difference:
 - **Not reported:** VLANs, IPv6, counters, and a link that is down by itself.
 - **Exit code:** `0` no difference, `1` differences, `2` not compared, for example when the switch or NetBox cannot be reached, an answer is not understood, or the address is outside `LAB_RANGE`.
 
-The comparison (`discovery/switch_drift.py`) is separate from the SSH and NetBox access, so `./scripts/verify.sh` tests it with saved output. The live comparison is not part of `verify.sh`, because EVE-NG is usually off.
+Without `--device`, the switch is found by its address `192.168.1.99`, so the script still works after the switch gets another name.
+
+#### In the NetBox UI, with an update after approval (`netbox_scripts/switch_comparison.py`)
+
+The same comparison as a custom script, under **Customization > Scripts > Switch Comparison**. It can also copy the change to NetBox:
+
+1. **Report:** choose the switch and press **Run Script**. The result lists the differences. Nothing is changed.
+2. **Question:** the result asks "Update NetBox to match the switch?", lists what would change, and has a link **Yes, update NetBox**.
+3. **Approval:** the link opens the form with the answer "Yes" and the code of that report. **Run Script** updates NetBox.
+
+- **What can be copied:** the hostname, the description of a port, and whether a port is enabled. Serial number, model, IP addresses, missing ports and cables are only shown, because each of them can also mean that the wrong equipment was found.
+- **Only what was shown:** the approval reads both sides again. The code stands for the exact list of differences. If the list is another one now, nothing is written and the new report is shown.
+- **All or nothing:** if one of the changes fails, none is saved. Every change is in the change log under the user who approved it.
+- **Never on the switch:** when the switch is the wrong side, a person fixes it there.
+
+Setup: `./docker/netbox.sh build` and `up` (the image needs `netmiko`, and `up` passes the switch login from `.env` to `netbox-worker`). Then upload `netbox_scripts/switch_comparison.py` under **Customization > Scripts**. The list of switches has the devices with the tag `diode-discovered`. Custom Scripts are deprecated in NetBox 4.7, so this has to move to a plugin before an upgrade that removes them, like the PDU scripts.
+
+The comparison (`discovery/switch_drift.py`) is separate from the SSH and NetBox access, and both programs use it. `./scripts/verify.sh` tests it with saved output. The live comparison is not part of `verify.sh`, because EVE-NG is usually off. The tests of the NetBox script need a NetBox with permission to create a test database; the command is in `netbox_scripts/tests/test_switch_comparison.py`.
 
 ---
 

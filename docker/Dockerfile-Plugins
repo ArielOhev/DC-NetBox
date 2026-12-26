@@ -16,6 +16,10 @@ RUN /usr/local/bin/uv pip install -r /opt/netbox/plugin-requirements.txt
 COPY plugins/netbox-impact-simulation /opt/netbox/plugins/netbox-impact-simulation
 RUN /usr/local/bin/uv pip install --no-deps /opt/netbox/plugins/netbox-impact-simulation
 
+# Shared code for the custom script netbox_scripts/switch_comparison.py, from discovery/.
+COPY switch_comparison/ /opt/netbox/switch_comparison/
+ENV PYTHONPATH=/opt/netbox/switch_comparison
+
 # netbox-topology-views ships static icon files that must be collected at
 # build time. collectstatic needs PLUGINS set and a SECRET_KEY to start
 # Django - neither is available yet during a build (the real

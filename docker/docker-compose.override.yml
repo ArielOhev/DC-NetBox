@@ -25,6 +25,12 @@ services:
     image: dc-netbox-lab/netbox:plugins
     pull_policy: never
     restart: unless-stopped
+    # Login of the lab switch, written by docker/netbox.sh. Only this container runs
+    # scripts, so the web container does not get it. "raw" keeps a $ in the password.
+    env_file:
+      - path: env/switch.env
+        required: false
+        format: raw
   postgres:
     restart: unless-stopped
   redis:

@@ -1,15 +1,18 @@
 """Compare what a switch reports with what NetBox documents.
 
 Only parsing, comparing and formatting: no SSH and no NetBox access, so it can be
-tested without a switch. discovery/check_switch_drift.py reads both sides.
+tested without a switch. Two programs read both sides and use it: the command line
+(check_switch_drift.py) and the NetBox script (netbox_scripts/switch_comparison.py).
 """
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 # The only commands sent to the switch. None of them shows the configuration.
 COMMANDS = (
@@ -43,6 +46,9 @@ INTERFACE_TYPES = (
 # a patch panel is silent, so nothing can be concluded about it.
 ANNOUNCING_ROLES = {"access-switch", "core-switch"}
 
+
+# Longest port description that NetBox accepts. IOS allows longer ones.
+MAX_DESCRIPTION = 200
 
 # Status of a NetBox cable that is installed.
 CONNECTED = "connected"
@@ -112,6 +118,10 @@ class Difference:
     what: str
     netbox: str
     switch: str
+    # What to write to NetBox to match the switch: the field of the device ("name") or of
+    # the port ("description", "enabled"). Empty when only a person can decide what to do.
+    update_field: str = ""
+    update_value: str | bool = ""
 
 
 @dataclass
@@ -121,6 +131,20 @@ class Result:
     differences: list[Difference] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     unchecked: list[str] = field(default_factory=list)  # cables that nothing confirms
+
+    @property
+    def updates(self) -> list[Difference]:
+        """The differences that can be copied from the switch to NetBox."""
+        return [diff for diff in self.differences if diff.update_field]
+
+    def code(self, address: str) -> str:
+        """Return a short code of exactly these differences, on this switch.
+
+        An update is approved with the code of the report. When anything changed since,
+        the code is another one, so nothing is written that was not shown.
+        """
+        content = json.dumps([address, [asdict(diff) for diff in self.differences]])
+        return hashlib.sha256(content.encode()).hexdigest()[:12]
 
 
 # --- Names ---------------------------------------------------------------------
@@ -249,7 +273,7 @@ def parse_switch(outputs: Mapping[str, str]) -> Device:
             name=row["interface"],
             enabled="administratively" not in row["link_status"],
             link_up=row["link_status"] == "up",
-            description=row["description"],
+            description=_clean(row["description"]),
             addresses=addresses.get(canonical(row["interface"]), frozenset()),
             peers=tuple(neighbors.get(canonical(row["interface"]), ())),
         )
@@ -371,7 +395,8 @@ def compare(netbox: Device, switch: Device) -> Result:
         if what == "Model":
             same = documented.lower() == live.lower()
         if not same:
-            add(Difference("Switch", what, documented or "empty", live or "empty"))
+            update = ("name", live) if what == "Hostname" else ()
+            add(Difference("Switch", what, documented or "empty", live or "empty", *update))
 
     if not switch.sees_neighbors:
         add(
@@ -406,10 +431,13 @@ def compare(netbox: Device, switch: Device) -> Result:
         where = live_port.name
         if documented_port.enabled != live_port.enabled:
             states = _state(documented_port.enabled), _state(live_port.enabled)
-            add(Difference(where, "Port state", *states))
+            add(Difference(where, "Port state", *states, "enabled", live_port.enabled))
         if documented_port.description.strip() != live_port.description.strip():
             texts = documented_port.description or "empty", live_port.description or "empty"
-            add(Difference(where, "Description", *texts))
+            # NetBox would refuse a longer text, and with it the whole update.
+            fits = len(live_port.description) <= MAX_DESCRIPTION
+            update = ("description", live_port.description) if fits else ()
+            add(Difference(where, "Description", *texts, *update))
         if documented_port.addresses != live_port.addresses:
             lists = _join(documented_port.addresses, "none"), _join(live_port.addresses, "none")
             add(Difference(where, "IP address", *lists))
@@ -522,13 +550,16 @@ def to_text(title: str, result: Result) -> str:
     return "\n".join(lines)
 
 
+def escape(text: str) -> str:
+    """Return text that Markdown shows as it is."""
+    return re.sub(r"([\\|`*_<>\[\]])", r"\\\1", _clean(text))
+
+
 def to_markdown(title: str, result: Result) -> str:
-    """Format the same report as Markdown."""
+    """Format the same report as Markdown. An empty title leaves out the heading."""
 
-    def escape(text: str) -> str:
-        return re.sub(r"([\\|`*_<>\[\]])", r"\\\1", _clean(text))
-
-    lines = [f"# {escape(title)}", "", _verdict(result), ""]
+    lines = [f"# {escape(title)}", ""] if title else []
+    lines += [_verdict(result), ""]
     if result.differences:
         lines += ["| " + " | ".join(HEADERS) + " |", "| :--- " * len(HEADERS) + "|"]
         lines += ["| " + " | ".join(map(escape, row)) + " |" for row in _rows(result)]
