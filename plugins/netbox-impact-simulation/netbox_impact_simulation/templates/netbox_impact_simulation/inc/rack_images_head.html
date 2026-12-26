@@ -1,0 +1,6 @@
+{% load static %}
+{# Pictures of the device types in the rack editor, see rack_images.py. #}
+<link rel="stylesheet" href="{% static 'netbox_impact_simulation/rack_images.css' %}?v={{ version }}">
+<script src="{% static 'netbox_impact_simulation/rack_images.js' %}?v={{ version }}" defer></script>
+{# Built by build_css, which escapes every model name. #}
+<style>{{ rack_image_css|safe }}</style>
