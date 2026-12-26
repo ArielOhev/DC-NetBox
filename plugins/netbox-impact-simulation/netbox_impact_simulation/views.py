@@ -40,7 +40,8 @@ class DeviceSimulateImpactView(generic.ObjectView):
         context: dict[str, object] = {"form": form}
         if form.is_valid():
             failed = {instance.pk, *(device.pk for device in form.cleaned_data["also_failed"])}
-            impact = simulate(load_topology(), failed)
+            topology = load_topology()
+            impact = simulate(topology, failed)
             viewable = Device.objects.restrict(request.user, "view")
-            context["power"] = build_power_report(impact, viewable)
+            context["power"] = build_power_report(impact, topology.power, viewable)
         return context

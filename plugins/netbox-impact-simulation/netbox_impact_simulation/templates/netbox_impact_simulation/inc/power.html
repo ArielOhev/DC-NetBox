@@ -17,19 +17,22 @@
     </div></div>
   </div>
   <div class="col-12 col-md-4">
-    <div class="card h-100"><div class="card-status-start {% if power.warnings %}bg-red{% else %}bg-green{% endif %}"></div><div class="card-body">
+    <div class="card h-100"><div class="card-status-start {% if power.warnings %}bg-red{% elif power.unchecked_loads %}bg-orange{% else %}bg-green{% endif %}"></div><div class="card-body">
       <div class="text-secondary">Overload warnings</div>
-      <div class="display-5 fw-bold{% if power.warnings %} text-red{% endif %}">{{ power.warnings|length }}</div>
-      <div>UPS or PDU above the safe load after the failure</div>
+      <div class="display-5 fw-bold{% if power.warnings %} text-red{% endif %}">{% if power.unchecked_loads and not power.warnings %}Unknown{% else %}{{ power.warnings|length }}{% endif %}</div>
+      <div>UPS or PDU above the safe load after the failure{% if power.unchecked_loads %}. {{ power.unchecked_loads }} could not be checked: no capacity set, or no permission to view{% endif %}</div>
     </div></div>
   </div>
 </div>
 
 {% if power.hidden %}
-  <div class="alert alert-warning">{{ power.hidden }} more affected device{{ power.hidden|pluralize }} not shown, because you do not have permission to view {{ power.hidden|pluralize:"it,them" }}.</div>
+  <div class="alert alert-warning"><div>{{ power.hidden }} more affected device{{ power.hidden|pluralize }} not shown, because you do not have permission to view {{ power.hidden|pluralize:"it,them" }}.</div></div>
+{% endif %}
+{% if power.failed_without_feed %}
+  <div class="alert alert-warning"><div>No active power feed was found for {% for device in power.failed_without_feed %}{{ device|linkify }}{% if not forloop.last %}, {% endif %}{% endfor %} before the failure, so what depends on {{ power.failed_without_feed|pluralize:"it,them" }} is unknown. Check the cables, the outlets and the status of the power feed.</div></div>
 {% endif %}
 {% if power.is_empty %}
-  <div class="alert alert-info">This failure does not affect the power of any other device.</div>
+  <div class="alert alert-info"><div>This failure does not affect the power of any other device.</div></div>
 {% endif %}
 
 {% if power.loads %}
@@ -52,7 +55,7 @@
                     <div class="progress-bar bg-blue" style="width: {{ row.bar_before }}%"></div>
                     <div class="progress-bar {% if row.is_warning %}bg-red{% else %}bg-orange{% endif %}" style="width: {{ row.bar_added }}%"></div>
                   </div>
-                  <span class="{% if row.is_warning %}text-red fw-bold{% endif %}">{% if row.is_warning %}<i class="mdi mdi-alert" aria-hidden="true"></i> {% endif %}{{ row.after_percent|floatformat:0 }}%</span>
+                  <span class="text-nowrap {% if row.is_warning %}text-red fw-bold{% endif %}">{% if row.is_warning %}<i class="mdi mdi-alert" aria-hidden="true"></i> {% endif %}{{ row.after_percent|floatformat:0 }}%</span>
                 </div>
               {% endif %}
             </td>
@@ -63,6 +66,8 @@
     <div class="card-footer text-secondary">
       <span class="badge bg-blue">&nbsp;</span> before the failure
       <span class="badge bg-orange ms-3">&nbsp;</span> added by the failure
+      <span class="badge bg-red ms-3">&nbsp;</span> added, and above the safe load
+      {% if power.without_draw %}<div class="mt-2">{{ power.without_draw }} powered device{{ power.without_draw|pluralize }} in NetBox {{ power.without_draw|pluralize:"has,have" }} no power draw value and count{{ power.without_draw|pluralize:"s," }} as 0 W.</div>{% endif %}
     </div>
   </div>
 {% endif %}
@@ -71,7 +76,7 @@
 {% include 'netbox_impact_simulation/inc/equipment.html' with title="Lost redundancy" rows=power.lost_redundancy children=power.children_lost_redundancy color="orange" show_feeds=True only %}
 
 <div class="card">
-  <h2 class="card-header">Failed power path</h2>
+  <h2 class="card-header">Affected power path</h2>
   <div class="table-responsive"><table class="table table-hover card-table">
     <thead><tr><th>Device</th><th>Rack</th><th>Type</th><th>State</th></tr></thead>
     <tbody>
@@ -80,6 +85,9 @@
       {% endfor %}
       {% for device in power.path_unpowered %}
         <tr><td>{{ device|linkify }}</td><td>{{ device.rack|linkify|placeholder }}</td><td>{{ device.device_type }}</td><td><span class="badge text-bg-secondary">No power</span></td></tr>
+      {% endfor %}
+      {% for device in power.path_lost_redundancy %}
+        <tr><td>{{ device|linkify }}</td><td>{{ device.rack|linkify|placeholder }}</td><td>{{ device.device_type }}</td><td><span class="badge text-bg-orange">Lost redundancy</span></td></tr>
       {% endfor %}
     </tbody>
   </table></div>

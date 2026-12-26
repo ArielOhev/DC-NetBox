@@ -18,7 +18,8 @@ class Inlet:
     device_id: int
     # Planned draw in watts. Ignored on power path devices, where NetBox users
     # often store the rating of the device and not a consumption.
-    draw_w: float = 0
+    # None when NetBox has no value, which counts as 0.
+    draw_w: float | None = 0
     # Outlets at the far end of the cable.
     outlet_ids: tuple[int, ...] = ()
     # True when the far end is a building power feed.
@@ -45,6 +46,8 @@ class PowerTopology:
     outlets: Sequence[Outlet]
     # Child device id -> parent device id, e.g. a blade and its chassis.
     parents: Mapping[int, int]
+    # Devices that are not in operation: they neither supply nor use power.
+    inactive: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,8 +62,13 @@ class LoadChange:
 class PowerImpact:
     """Affected device ids. A device that had no power to begin with is never listed."""
 
+    # Failed power path devices that had no live feed to begin with. What hangs
+    # on them cannot be judged, so "nothing affected" would be misleading.
+    failed_without_feed: frozenset[int]
     # Power path devices that did not fail themselves but lost their supply.
     path_unpowered: frozenset[int]
+    # Power path devices with several inputs that lost one, e.g. a transfer switch.
+    path_lost_redundancy: frozenset[int]
     # Equipment that lost every feed.
     down: frozenset[int]
     # Equipment that lost at least one feed and still runs on what is left.
@@ -74,6 +82,9 @@ class PowerImpact:
     still_fed_by: Mapping[int, frozenset[int]]
     # All devices without power or failed: the starting point for other layers.
     out_of_service: frozenset[int]
+    # Powered equipment with a power port that has no draw value, so the loads
+    # are too low by an unknown amount.
+    without_draw: frozenset[int]
 
 
 class _PowerGraph:
@@ -84,17 +95,18 @@ class _PowerGraph:
         self.inlets = {inlet.id: inlet for inlet in topology.inlets}
         self.outlets = {outlet.id: outlet for outlet in topology.outlets}
         self.path_devices = {outlet.device_id for outlet in topology.outlets}
-        self.device_inlets: dict[int, list[Inlet]] = defaultdict(list)
-        self.device_outlets: dict[int, list[Outlet]] = defaultdict(list)
-        self.outlet_consumers: dict[int, list[int]] = defaultdict(list)
+        # Plain dicts read with .get(): a lookup must never add a key.
+        self.device_inlets: dict[int, list[Inlet]] = {}
+        self.device_outlets: dict[int, list[Outlet]] = {}
+        self.outlet_consumers: dict[int, list[int]] = {}
         for inlet in topology.inlets:
-            self.device_inlets[inlet.device_id].append(inlet)
+            self.device_inlets.setdefault(inlet.device_id, []).append(inlet)
             for outlet_id in inlet.outlet_ids:
-                self.outlet_consumers[outlet_id].append(inlet.id)
+                self.outlet_consumers.setdefault(outlet_id, []).append(inlet.id)
         for outlet in topology.outlets:
-            self.device_outlets[outlet.device_id].append(outlet)
+            self.device_outlets.setdefault(outlet.device_id, []).append(outlet)
 
-    def live_inlets(self, failed: frozenset[int]) -> set[int]:
+    def live_inlets(self, dead: frozenset[int]) -> set[int]:
         """Return the inlets that get power, following it down from the feeds.
 
         Working down from the feeds means a loop in the cabling cannot power itself.
@@ -104,12 +116,12 @@ class _PowerGraph:
         while queue:
             inlet_id = queue.pop()
             inlet = self.inlets[inlet_id]
-            if inlet_id in live or inlet.device_id in failed:
+            if inlet_id in live or inlet.device_id in dead:
                 continue
             live.add(inlet_id)
-            for outlet in self.device_outlets[inlet.device_id]:
+            for outlet in self.device_outlets.get(inlet.device_id, ()):
                 if outlet.enabled and outlet.inlet_id in (None, inlet_id):
-                    queue.extend(self.outlet_consumers[outlet.id])
+                    queue.extend(self.outlet_consumers.get(outlet.id, ()))
         return live
 
     def powered_devices(self, live: set[int]) -> set[int]:
@@ -122,7 +134,7 @@ class _PowerGraph:
             return []
         return [
             inlet
-            for inlet in self.device_inlets[outlet.device_id]
+            for inlet in self.device_inlets.get(outlet.device_id, ())
             if inlet.id in live and outlet.inlet_id in (None, inlet.id)
         ]
 
@@ -144,9 +156,9 @@ class _PowerGraph:
             alive = [inlet for inlet in inlets if inlet.id in live]
             if not alive:
                 continue
-            moved = sum(inlet.draw_w for inlet in inlets if inlet.id not in live) / len(alive)
+            moved = sum(inlet.draw_w or 0 for inlet in inlets if inlet.id not in live) / len(alive)
             for inlet in alive:
-                self._add_upstream(inlet, inlet.draw_w + moved, live, loads, frozenset())
+                self._add_upstream(inlet, (inlet.draw_w or 0) + moved, live, loads, frozenset())
         return loads
 
     def _add_upstream(
@@ -173,24 +185,27 @@ class _PowerGraph:
 def simulate_power(topology: PowerTopology, failed: frozenset[int]) -> PowerImpact:
     """Compare the power state before and after the given devices fail."""
     graph = _PowerGraph(topology)
-    live_before = graph.live_inlets(frozenset())
-    live_after = graph.live_inlets(failed)
+    live_before = graph.live_inlets(topology.inactive)
+    live_after = graph.live_inlets(topology.inactive | failed)
     powered_after = graph.powered_devices(live_after)
-    unpowered = graph.powered_devices(live_before) - powered_after - failed
+    powered_before = graph.powered_devices(live_before)
+    unpowered = powered_before - powered_after - failed
 
     lost_a_feed = {graph.inlets[i].device_id for i in live_before - live_after}
-    lost_redundancy = (lost_a_feed & powered_after) - graph.path_devices
-    down = unpowered - graph.path_devices
+    still_running = lost_a_feed & powered_after
+    lost_redundancy = still_running - graph.path_devices
 
-    # A child with power ports of its own is judged by those, like any device.
-    children = {c: p for c, p in topology.parents.items() if c not in graph.device_inlets}
-    children_down = {c for c, p in children.items() if p in down | failed} - failed
-    children_lost = {c for c, p in children.items() if p in lost_redundancy} - failed
+    # A child that gets power through its own ports is judged by those, like any device.
+    children = {c: p for c, p in topology.parents.items() if c not in powered_before | failed}
+    children_down = {c for c, p in children.items() if p in unpowered | failed}
+    children_lost = {c for c, p in children.items() if p in still_running}
 
     before, after = graph.loads(live_before), graph.loads(live_after)
     return PowerImpact(
+        failed_without_feed=frozenset((failed & graph.path_devices) - powered_before),
         path_unpowered=frozenset(unpowered & graph.path_devices),
-        down=frozenset(down),
+        path_lost_redundancy=frozenset(still_running & graph.path_devices),
+        down=frozenset(unpowered - graph.path_devices),
         lost_redundancy=frozenset(lost_redundancy),
         children_down=frozenset(children_down),
         children_lost_redundancy=frozenset(children_lost),
@@ -205,4 +220,9 @@ def simulate_power(topology: PowerTopology, failed: frozenset[int]) -> PowerImpa
             for device_id in lost_redundancy
         },
         out_of_service=frozenset(failed | unpowered | children_down),
+        without_draw=frozenset(
+            inlet.device_id
+            for inlet in topology.inlets
+            if inlet.draw_w is None and inlet.device_id in powered_before - graph.path_devices
+        ),
     )

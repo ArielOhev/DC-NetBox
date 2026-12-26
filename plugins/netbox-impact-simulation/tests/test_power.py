@@ -28,12 +28,13 @@ class Site:
         self.inlets: list[Inlet] = []
         self.outlets: list[Outlet] = []
         self.parents: dict[int, int] = {}
+        self.inactive: set[int] = set()
 
     def id(self, name: str) -> int:
         """Return the id of a device, creating it on first use."""
         return self.ids.setdefault(name, len(self.ids) + 1)
 
-    def add(self, name: str, *sources: str | None, draw: float = 0) -> None:
+    def add(self, name: str, *sources: str | None, draw: float | None = 0) -> None:
         """Add a device with one inlet per source: a device, "feed", or None if not cabled."""
         for source in sources:
             outlet_ids: tuple[int, ...] = ()
@@ -48,7 +49,9 @@ class Site:
 
     def fail(self, *names: str) -> Impact:
         """Simulate the failure of the named devices."""
-        topology = Topology(PowerTopology(self.inlets, self.outlets, self.parents))
+        topology = Topology(
+            PowerTopology(self.inlets, self.outlets, self.parents, frozenset(self.inactive))
+        )
         return simulate(topology, [self.id(name) for name in names])
 
     def names(self, ids: frozenset[int]) -> set[str]:
@@ -178,6 +181,64 @@ class PowerImpactTest(unittest.TestCase):
         impact = site.fail("PDU-B")
         self.assertEqual(site.names(impact.power.down), {"server"})
         self.assertEqual(impact.power.loads[site.id("PDU-B")].before_w, 200)
+
+    def test_inlet_on_two_outlets(self) -> None:
+        """One outlet of the two belongs to a device without power ports: no crash, no power."""
+        inlets = [Inlet(1, 1, has_feed=True), Inlet(2, 3, 50, (1, 2))]
+        outlets = [Outlet(1, 1, 1), Outlet(2, 2)]
+        impact = simulate(Topology(PowerTopology(inlets, outlets, {})), [1])
+        self.assertEqual(impact.power.down, {3})
+        self.assertEqual(impact.power.loads[1].before_w, 50)
+        self.assertEqual(impact.power.loads[2].before_w, 0)
+
+    def test_failed_device_without_feed(self) -> None:
+        """Equipment on a PDU without a live feed is unknown, not unaffected."""
+        self.site.add("dead-PDU", None)
+        self.site.add("dead-server", "dead-PDU")
+        power = self.site.fail("dead-PDU").power
+        self.assertEqual(self.site.names(power.failed_without_feed), {"dead-PDU"})
+        self.assertEqual(self.site.fail("PDU-A").power.failed_without_feed, frozenset())
+
+    def test_chassis_with_outlets(self) -> None:
+        """Blades follow a chassis that also has power outlets of its own."""
+        self.site.add("fan-tray", "chassis")
+        self.assertEqual(
+            self.site.names(self.site.fail("PDU-A").power.children_lost_redundancy), {"blade"}
+        )
+        power = self.site.fail("PDU-A", "PDU-B").power
+        self.assertEqual(self.site.names(power.children_down), {"blade"})
+        self.assertEqual(self.site.names(power.path_unpowered), {"chassis"})
+
+    def test_blade_with_uncabled_power_port(self) -> None:
+        """A power port that is not cabled does not separate a blade from its chassis."""
+        self.site.add("blade", None)
+        power = self.site.fail("PDU-A", "PDU-B").power
+        self.assertEqual(self.site.names(power.children_down), {"blade"})
+
+    def test_transfer_switch(self) -> None:
+        """A power path device that loses one of two inputs is reported, and keeps feeding."""
+        self.site.add("transfer-switch", "PDU-A", "PDU-B")
+        self.site.add("router", "transfer-switch", draw=100)
+        # Its outlet runs on whichever input has power.
+        self.site.outlets[-1] = replace(self.site.outlets[-1], inlet_id=None)
+        impact = self.site.fail("UPS-A")
+        power = impact.power
+        self.assertEqual(self.site.names(power.path_lost_redundancy), {"transfer-switch"})
+        self.assertNotIn(self.site.id("router"), power.down)
+        self.assertEqual(self.load(impact, "PDU-B"), (2000, 4000))
+
+    def test_inactive_device(self) -> None:
+        """A PDU that is offline supplies nothing, so its equipment runs on one side."""
+        self.site.inactive = {self.site.id("PDU-B")}
+        power = self.site.fail("UPS-A").power
+        self.assertEqual(self.site.names(power.down), {"server", "chassis", "console"})
+
+    def test_missing_draw(self) -> None:
+        """Equipment without a draw value counts as 0 W and is reported."""
+        self.site.add("switch", "PDU-A", "PDU-B", draw=None)
+        impact = self.site.fail("UPS-A")
+        self.assertEqual(self.site.names(impact.power.without_draw), {"switch"})
+        self.assertEqual(self.load(impact, "UPS-B"), (1950, 3900))
 
     def test_cabling_loop(self) -> None:
         """Two PDUs that feed each other have no power and do not hang the calculation."""

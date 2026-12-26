@@ -2,10 +2,11 @@
 """Check the Simulate Impact plugin against the live NetBox (read-only).
 
 The expected results come from the design: the inventory file, the device types
-and docs/design.md section 4, where every rack PDU is fed by a busway. A
-difference therefore means that NetBox is not cabled like the design, or that
-the calculation is wrong. The script never changes either of them; it prints
-the difference and the PDUs that are not fed by a busway.
+and docs/design.md section 4: racks A01 and A02 are fed directly from the
+building panels, all other racks through a UPS and a busway. A difference
+therefore means that NetBox is not cabled like the design, or that the
+calculation is wrong. The script never changes either of them; it prints the
+difference and the PDUs that are fed in another way than the design says.
 
 Usage (from the repo root), normally through scripts/verify.sh:
     python3 scripts/verify_simulate_impact.py
@@ -30,13 +31,13 @@ TOLERANCE_KW = 0.05
 SCENARIOS: list[tuple[list[str], dict[str, int], dict[str, tuple[float, float]]]] = [
     (
         ["UPS-A"],
-        {"down": 12, "children_down": 0, "lost_redundancy": 84, "children_lost_redundancy": 12},
-        {"UPS-B": (34.5, 69.0)},
+        {"down": 10, "children_down": 0, "lost_redundancy": 76, "children_lost_redundancy": 6},
+        {"UPS-B": (29.75, 59.5)},
     ),
     (
         ["UPS-B"],
-        {"down": 0, "children_down": 0, "lost_redundancy": 84, "children_lost_redundancy": 12},
-        {"UPS-A": (34.5, 69.0)},
+        {"down": 0, "children_down": 0, "lost_redundancy": 76, "children_lost_redundancy": 6},
+        {"UPS-A": (29.75, 59.5)},
     ),
     (
         ["A02-left-PDU"],
@@ -45,18 +46,21 @@ SCENARIOS: list[tuple[list[str], dict[str, int], dict[str, tuple[float, float]]]
     ),
     (
         ["UPS-A", "UPS-B"],
-        {"down": 96, "children_down": 12, "lost_redundancy": 0, "children_lost_redundancy": 0},
+        {"down": 86, "children_down": 6, "lost_redundancy": 0, "children_lost_redundancy": 0},
         {},
     ),
 ]
 
+# Rack PDUs that a building feed supplies directly, by design.
+DIRECT_PDUS = {"A01-left-PDU", "A01-right-PDU", "A02-left-PDU", "A02-right-PDU"}
+
 # Prints every rack PDU that a building feed supplies directly.
-BYPASS_QUERY = """
+DIRECT_QUERY = """
 from dcim.models import PowerFeed, PowerPort
 for feed in PowerFeed.objects.order_by("name"):
     for port in feed.connected_endpoints:
         if port.device.rack_id:
-            print(f"BYPASS {port.device} <- power feed {feed} ({feed.power_panel})")
+            print(f"DIRECT {port.device}")
 """
 
 
@@ -115,13 +119,12 @@ def main() -> None:
         print(f"[FAIL] The number of queries depends on the simulation: {sorted(queries)}")
 
     if failures:
-        bypass = [
-            line for line in manage("shell", "-c", BYPASS_QUERY).splitlines() if "BYPASS" in line
-        ]
-        if bypass:
-            print("\nNot cabled like docs/design.md, these PDUs bypass the UPS and the busway:")
-            for line in bypass:
-                print(f"       {line.removeprefix('BYPASS ')}")
+        lines = manage("shell", "-c", DIRECT_QUERY).splitlines()
+        direct = {line.removeprefix("DIRECT ") for line in lines if line.startswith("DIRECT ")}
+        for name in sorted(direct - DIRECT_PDUS):
+            print(f"       {name} is fed directly by a building panel, the design says busway")
+        for name in sorted(DIRECT_PDUS - direct):
+            print(f"       {name} is not fed directly by a building panel, the design says it is")
         sys.exit(1)
 
 
