@@ -1,211 +1,188 @@
-# DC-Netbox-Lab
+<h1 align="center">DC NetBox</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/NetBox-v4.7-3B6DBF?style=flat-square&logo=netbox&logoColor=white" alt="NetBox v4.7">
-  <img src="https://img.shields.io/badge/Python-pynetbox-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python / pynetbox">
-  <img src="https://img.shields.io/badge/Ansible-netbox.netbox-EE0000?style=flat-square&logo=ansible&logoColor=white" alt="Ansible">
-  <a href="https://github.com/ArielOhev/DC-Netbox-Lab/commits/main"><img src="https://img.shields.io/github/last-commit/ArielOhev/DC-Netbox-Lab?style=flat-square" alt="Last commit"></a>
+  <strong>A data center server room, modeled in NetBox down to the last power cable.</strong><br>
+  Built by code, compared with a running Cisco switch, and able to answer "what happens if this UPS fails?"
 </p>
 
-<p align="center"><strong>An automated DCIM & network source-of-truth lab: a 16-rack data center modeled end-to-end in NetBox, with a real 2N power chain, idempotent provisioning, compliance auditing, and live network discovery.</strong></p>
+<p align="center">
+  <img src="https://img.shields.io/badge/NetBox-4.7-00857D?style=flat-square" alt="NetBox 4.7">
+  <img src="https://img.shields.io/badge/Python-pynetbox-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python with pynetbox">
+  <img src="https://img.shields.io/badge/Ansible-netbox.netbox-EE0000?style=flat-square&logo=ansible&logoColor=white" alt="Ansible with netbox.netbox">
+  <img src="https://img.shields.io/badge/SNMP-pysnmp-5B4B8A?style=flat-square" alt="SNMP with pysnmp">
+  <img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker Compose">
+</p>
 
-> **Full design reference:** [`docs/design.md`](docs/design.md) ·
+<p align="center">
+  <img src="docs/images/3d-server-room.png" alt="3D view of the server room, with 16 racks in two pods" width="100%">
+</p>
 
----
+## What this is
 
-`DC-Netbox-Lab` models `DC01`, a 16-rack facility under Site `Tel Aviv`, in **NetBox v4.7** as a single source of truth, built and audited with **Python (`pynetbox`)** and **Ansible (`netbox.netbox`)**. It demonstrates idempotent infrastructure provisioning, an end-to-end 2N power chain traced hop-by-hop as real NetBox cables, automated compliance reporting, and live network/SSH discovery via **NetBox Diode** and **Orb** against an **EVE-NG** emulated switch.
+This lab documents one server room: 16 equipment racks in two pods, plus one rack of fiber panels. It holds 188 devices and 392 cables. Each of the 16 racks has two independent power paths, from the building's main boards to the power supplies of each server.
+
+**NetBox is the single source of truth.** In many data centers the rack plan is in a spreadsheet, the power plan is in a drawing, and the network is in someone's head. They drift apart, and nobody knows which one is right. Here, every tool reads the same record:
+
+- The **scripts** build it from files in this repository.
+- The **reports**, the **3D view** and the **failure simulation** are calculated from it.
+- **Network Comparison** shows where the running switch is different, and a person approves each update.
+
+The room is a model. One Cisco switch really runs, in the EVE-NG emulator, and it is used to test discovery and comparison.
+
+## What it can do
+
+### See what a failure would affect
+
+**Simulate Impact** is a NetBox plugin written for this lab. Choose a UPS, a PDU, a switch or a fiber panel, and it follows the cables: what goes down, what keeps running without backup, whether the other side can carry the load, and which network links are lost. It only reads.
+
+**A UPS fails.** 14 racks lose one power side. Ten KVM consoles that have a single power supply go down, and every other device stays up. The picture shows the first ten racks:
+
+<p align="center"><img src="docs/images/simulate-impact-ups.png" alt="Simulated failure of UPS-A: 10 devices go down, 76 keep running without backup, and UPS-B carries the load" width="100%"></p>
+
+**One PDU in rack B05 fails.** Nothing goes down, and the PDU on the other side can carry the load:
+
+<p align="center"><img src="docs/images/simulate-impact-pdu.png" alt="Simulated failure of one PDU in rack B05: no device goes down, and 7 keep running without backup" width="100%"></p>
+
+### Find undocumented changes
+
+**Network Comparison** scans an address range, logs in to the lab switch, and lists what is different from NetBox: name, model, serial number, ports, IPv4 addresses and cables. Here somebody renamed the switch. NetBox is updated only after a person approves, and nothing is ever changed on the switch.
+
+<p align="center"><img src="docs/images/network-comparison.gif" alt="A renamed switch is found, approved and updated in NetBox" width="100%"></p>
+
+### Switch an outlet from NetBox
+
+Pick a server and one of its power supplies. The script follows the power cable in NetBox to the right PDU outlet, and switches that outlet **over SNMP**. This is the only part of the lab that controls equipment. A second form works on the PDU directly, by outlet number or name, and can also reboot an outlet.
+
+<p align="center"><img src="docs/images/pdu-outlet.gif" alt="Turning a PDU outlet off and on from NetBox" width="100%"></p>
+
+The SNMP side is written in Python with [`pysnmp`](https://pypi.org/project/pysnmp/), over SNMP v2c. It talks to the outlet table of APC rack PDUs (PowerNet-MIB, `rPDU2`):
+
+| Step | SNMP request | What it does |
+| :--- | :--- | :--- |
+| **1. Find** | `WALK` outlet names | Makes sure the outlet really exists on the PDU |
+| **2. Read** | `GET` outlet state | Records whether it is on or off now |
+| **3. Switch** | `SET` outlet command | Writes one integer: `1` on, `2` off, `3` reboot |
+| **4. Confirm** | `GET` outlet state, every half second | Waits up to 15 seconds for the new state. A reboot gets more time, and must be seen off and then on. Without that proof, the job fails |
+
+It was tested against a **simulated** APC PDU, not a physical one. The code is in [`pdu_outlet_control.py`](netbox_scripts/pdu_outlet_control.py).
 
 <details>
-<summary>Table of Contents</summary>
+<summary><strong>How it avoids mistakes</strong></summary>
 
-- [Architecture & 2N Power Chain](#architecture--2n-power-chain)
-- [Visual Walkthrough](#visual-walkthrough)
-- [Core Capabilities](#core-capabilities)
-- [Quick Start](#quick-start)
-- [Full Setup: Reproducing DC1 End-to-End](#full-setup-reproducing-dc1-end-to-end)
-- [Repository Structure](#repository-structure)
-- [Security](#security)
+<br>
+
+- **Dry run first.** Without **Commit changes** it stops after step 2 and only says what would change.
+- **Never sent twice.** Reads are retried, but a `SET` is not. A lost reply must not reboot a server a second time.
+- **Only the chosen device.** The script refuses any device without the PDU role. In this lab one PDU has it: `A02-right-PDU`.
+- **Only the chosen power supply.** Off cuts the power without shutting down the operating system. A server with a second live supply stays on.
+- **The community string stays out of Git.** It comes from an environment variable, and is not written to the log. SNMP v2c does not encrypt it, so this is for a lab network only.
 
 </details>
 
-## Architecture & 2N Power Chain
+### Plan a change, and follow a cable
 
-![DC-Netbox-Lab Architecture](docs/images/lab-architecture.svg)
+<table>
+<tr>
+<td width="56%"><img src="docs/images/rack-editor.png" alt="Rack A02 in the rack editor, with device pictures and the load of each PDU bank"></td>
+<td width="44%"><img src="docs/images/cable-trace.png" alt="Cable trace between two switches, through two fiber panels"></td>
+</tr>
+<tr>
+<td valign="top"><strong>Rack editor.</strong> Move equipment by drag and drop in a draft, and leave the live data alone. This lab adds two things to the <a href="docs/design.md#rack-editor-netbox-rack-design"><code>netbox-rack-design</code></a> plugin: pictures of the devices, and the load of every PDU bank if the other side fails. Red is a bank that would be overloaded.</td>
+<td valign="top"><strong>Cable trace.</strong> Every link is recorded from end to end. This one runs between two switches in different racks, through two fiber panels.</td>
+</tr>
+</table>
 
-![DC1 2N Power Chain](docs/images/dc1-power-chain.svg)
+### Look inside every rack
 
----
+Every device is in its rack position, and NetBox calculates the space and the power in use:
 
-## Visual Walkthrough
+<p align="center">
+  <img src="docs/images/rack-a02-use.png" alt="Rack A02: 35.7% of the space and 33.6% of the power are used" width="85%"><br>
+  <img src="docs/images/rack-a02.png" alt="Rack A02 in NetBox, front and rear" width="70%">
+</p>
 
-### Location Hierarchy (`Tel Aviv` → `DC01` → `Server-Room-01` → `POD-1/2` → `ROW-A/B`)
-![NetBox Location Hierarchy](docs/images/01-location-hierarchy.png)
+The same data in 3D, drawn by net3d. The colors here are not those of the power drawing below: side A is orange and side B is blue.
 
-### Rack Elevation & Dual-Corded A/B Power Split
-![Rack A02 Front and Rear Elevation](docs/images/02-rack-elevation.png)
-![Dual-PSU Power Ports and Draw](docs/images/03-dual-pdu-power-ports.png)
+<p align="center"><img src="docs/images/3d-tour.gif" alt="Moving through the 3D view: the whole room, one rack, and the room from another angle" width="85%"></p>
 
-### 2N Power Topology Views (`Busway-A` / `Busway-B` & Facility Backbone)
-![Rack A02 2N Power Topology View](docs/images/04a-topology-rack-2n-power.png)
-![DC1 Facility Power Backbone Topology View](docs/images/04b-topology-dc1-power-backbone.png)
+### Ask in plain language
 
-### Live Discovery (`Switch_Test`) & 3D Hall View (`net3d`)
-![Diode Discovered Switch_Test in NetBox](docs/images/05-diode-switch-test.png)
-![3D Data Center POD-1 and POD-2 View in net3d](docs/images/06-net3d-dc01-pods.png)
+A read-only [MCP server](docs/design.md#mcp-server-scriptsnetbox_mcpsh) lets an AI client answer questions from the live NetBox. Ask `trace the power of dc1-p1-a3-dell-srv01`, and it follows every cable on both sides:
 
----
+<p align="center"><img src="docs/images/mcp-question.gif" alt="Typing the question, the calls to NetBox, and the answer: both power paths of the server, cable by cable, from the main boards to the power supplies" width="100%"></p>
 
-## Core Capabilities
+## How it fits together
 
-- **Source of truth in NetBox v4.7** — models `Site: Tel Aviv` and its nested locations (`DC01` → `Server-Room-01` → `POD-1/2` → `ROW-A/B`) across 16 racks (`A01`–`A08`, `B01`–`B08`) with every piece of active rack equipment.
-- **Idempotent provisioning (`pynetbox`)** — populates the location hierarchy, racks, device types, roles, tags, management IPs, and power cabling with repeatable `0 created, 0 updated` runs.
-- **2N power chain & utilization audits** — traces every cable hop from `Power-A/B` and `Power-To-UPS-A/B`, through `UPS-A/B` and `Busway-A/B`, to each rack's PDUs and device PSUs, backed by a Python audit (`scripts/rack_utilization_alert.py`) and three Ansible compliance reports (`playbooks/report_*.yml`).
-- **Automated discovery (`NetBox Diode` + `Orb`)** — detects live hosts in `192.168.1.80`–`.99`, ingests SSH device facts with the `ios` NAPALM driver, and reconciles any undocumented gap into NetBox.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.png">
+  <img src="docs/images/architecture-light.png" alt="Python builds NetBox from files. Orb and Diode add what is found on the network. Ansible, the 3D view and the MCP server read NetBox." width="100%">
+</picture>
 
----
+| Part | What it does here | Where |
+| :--- | :--- | :--- |
+| **Python** (`pynetbox`) | Builds the room from YAML, Excel and CSV. A second run changes nothing. | [`scripts/`](scripts), [`data/`](data) |
+| **Ansible** | Uses NetBox as its inventory. Reports on power redundancy, rack weight and missing data, and reads facts from the switch over SSH. | [`playbooks/`](playbooks), [`inventory/`](inventory) |
+| **Orb and Diode** | Orb scans the lab range and reads the switch. Diode writes the result to NetBox. | [`discovery/`](discovery), [`docker/diode.sh`](docker/diode.sh) |
+| **NetBox plugin** | Simulate Impact, plus PDU banks and device pictures for the rack editor. | [`plugins/`](plugins/netbox-impact-simulation) |
+| **NetBox scripts** | Network Comparison, and PDU outlet control over SNMP (`pysnmp`). | [`netbox_scripts/`](netbox_scripts) |
+| **net3d** | Draws the room in 3D from NetBox. | [`docker/net3d.sh`](docker/net3d.sh) |
 
-## Quick Start
+## The server room and its power
 
-> [!IMPORTANT]
-> Assumes `DC1` is already provisioned (see [Full Setup](#full-setup-reproducing-dc1-end-to-end) below for a clean environment).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/power-and-hall-dark.png">
+  <img src="docs/images/power-and-hall-light.png" alt="Two pods with 16 racks. Side A feeds the left PDU of every rack and side B feeds the right PDU." width="100%">
+</picture>
 
-```bash
-source scripts/load_env.sh
-ansible-inventory --graph
-python3 scripts/rack_utilization_alert.py --csv reports/rack_power_audit.csv
-ansible-playbook playbooks/report_power_redundancy.yml
-ansible-playbook playbooks/report_rack_weight.yml
-ansible-playbook playbooks/report_data_quality.yml
-```
+The power is **2N**: side A and side B are complete and separate, so equipment with two power supplies keeps running when one side fails or is serviced. The exceptions are ten KVM consoles with one power supply, and rack `A02`, whose right PDU is smaller on purpose and cannot carry the full load. Each step in the drawing is a real cable in NetBox, which is why a failure can be calculated and not guessed.
 
----
+Racks `A01` and `A02` skip the UPS on purpose. NetBox shows the power utilization of a rack only when a power feed belongs to that rack, so these two show how that looks.
 
-## Full Setup: Reproducing DC1 End-to-End
+## Run it
 
-<details>
-<summary><strong>1. Start NetBox v4.7 (with Topology Views & Diode plugins)</strong></summary>
-
-```bash
-git clone https://github.com/ArielOhev/DC-Netbox-Lab.git
-cd DC-Netbox-Lab
-
-./docker/netbox.sh install     # clone pinned netbox-docker 5.1.2 & randomize all env secrets
-./docker/netbox.sh build       # bake netbox-topology-views + netboxlabs-diode-netbox-plugin into image
-./docker/netbox.sh up          # launch NetBox on http://192.168.1.80:8000 and wait until healthy
-./docker/netbox.sh superuser   # create admin account
-```
-
-Create a **v2 API Token** (`nbt_...`) in the NetBox UI (**User Menu → API Tokens → Add a Token**), then set up Python and Ansible:
+You need a Linux server with Docker and a recent Docker Compose, Git, `curl` and `jq`.
 
 ```bash
-cp .env.example .env           # paste NETBOX_TOKEN into .env
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-ansible-galaxy collection install -r requirements.yml
+git clone https://github.com/ArielOhev/DC-NetBox.git
+cd DC-NetBox
 
-python scripts/check_netbox.py
-ansible-playbook playbooks/check_netbox.yml
+./docker/netbox.sh install      # download netbox-docker and create random passwords
+./docker/netbox.sh build        # build the image with the plugins
+./docker/netbox.sh up           # start, and wait until NetBox is healthy
+./docker/netbox.sh superuser    # create your admin user
 ```
 
-</details>
+This starts an empty NetBox on port `8000`. The addresses in the settings belong to my lab, and the guide says where to put your own. The [installation guide](docs/install.md) continues from there: building the server room, discovering the switch, the reports and the 3D view.
 
-<details>
-<summary><strong>2. Provision all of DC1 idempotently (Stages 2-4)</strong></summary>
-
-> [!NOTE]
-> Create the two building-level switchboards `Power-A` / `Power-B` and their feeds `Power-To-UPS-A` / `Power-To-UPS-B` in the NetBox UI first (see [`docs/design.md` §4](docs/design.md#4-power-chain--audit-model)), then run:
-
-```bash
-python scripts/create_hierarchy.py              # Region, Site, nested Locations & 16 Racks
-python scripts/import_device_types.py           # Vendored DeviceTypes, ModuleTypes & PSU draw templates
-python scripts/upload_device_type_images.py     # Front & rear elevation catalog images
-python scripts/create_device_roles.py           # 9 DC1 DeviceRoles with color coding
-python scripts/assign_rack_types.py             # APC AR3350 / AR3150 rack models & max weights
-python scripts/assign_tia942_tags.py            # TIA-942 MDA / HDA / EDA cabling-area tags
-python scripts/create_devices.py                # All racked devices + child blades from Excel plan
-python scripts/sync_device_components.py        # Backfill ODF ports & per-PSU allocated/maximum draw
-python scripts/create_power_infrastructure.py   # Power role, UPS-A/B, Busway-A/B (32 tap-offs), 32 Rack PDUs
-python scripts/create_power_cables.py           # UPS <-> Busway (2) and Busway tap-off <-> PDU (32) cables
-python scripts/create_server_power_cables.py    # 180 PDU <-> Device PSU1/PSU2 cables
-python scripts/assign_management_ips.py         # Mgmt VRF (10.10.0.0/16), Mgmt0/iDRAC/CIMC & oob_ip
-python scripts/configure_topology_views.py      # Map SVG icons, color A/B cables & create 2N topology layouts
-```
-
-</details>
-
-<details>
-<summary><strong>3. Run dynamic inventory & compliance audits (Stage 5)</strong></summary>
-
-```bash
-source scripts/load_env.sh
-ansible-inventory --graph
-python scripts/rack_utilization_alert.py --csv reports/rack_power_audit.csv
-ansible-playbook playbooks/report_power_redundancy.yml
-ansible-playbook playbooks/report_rack_weight.yml
-ansible-playbook playbooks/report_data_quality.yml
-```
-
-</details>
-
-<details>
-<summary><strong>4. Live network & SSH device discovery with NetBox Diode (Stage 6)</strong></summary>
-
-```bash
-./docker/diode.sh install       # bootstrap self-hosted Diode Server in /opt/diode
-./docker/diode.sh up            # start Diode Server on :8080
-./docker/diode.sh wire-netbox   # inject netbox-to-diode secret into git-ignored netbox.env & recreate NetBox
-```
-
-Generate Orb Agent credentials in the NetBox UI (**Diode → Client Credentials → + Add a Credential**), add `DIODE_CLIENT_ID`, `DIODE_CLIENT_SECRET`, `SWITCH_USERNAME`, and `SWITCH_PASSWORD` to `.env`, then run:
-
-```bash
-./discovery/run_orb.sh                                    # NMAP .80-99 + SSH ios discovery of Switch_Test (.99)
-python discovery/check_discovery_gaps.py --reconcile-oob  # verify 0 undocumented gaps in 192.168.1.80-99
-source scripts/load_env.sh
-ansible-playbook playbooks/gather_switch_facts.yml        # pull live IOS facts over SSH via nb_inventory
-```
-
-</details>
-
-<details>
-<summary><strong>5. Optional 3D data center visualization (net3d on :9000)</strong></summary>
-
-Explore `Site: DC01` (net3d's display name for NetBox's real Site "Tel Aviv"; cosmetic only, nothing is renamed in NetBox) as a 3D glass server room with all 16 racks at true U-positions, using [net3d](https://github.com/hervehildenbrand/net3d):
-
-```bash
-./docker/net3d.sh install       # clone net3d, enable NetBox v4.7 Bearer token v2 & geocode the site
-./docker/net3d.sh up            # build & launch on http://192.168.1.80:9000
-```
-
-</details>
-
----
-
-## Repository Structure
+## What is where
 
 ```text
-DC-Netbox-Lab/
-├── docker/            # netbox.sh, diode.sh, net3d.sh + Dockerfile-Plugins (NetBox v4.7 + Diode + Topology Views)
-├── data/              # DC1 source data: sites.yml, rack_types.yml, tia942_tags.yml, report_rules.yml, Inventory/*.xlsx, device-types/
-├── scripts/           # Idempotent Python (pynetbox) provisioning, power audit & Topology Views auto-layout scripts
-├── playbooks/         # Ansible playbooks: API check, 3 CSV compliance reports (+ filter_plugins/), live SSH IOS facts
-├── inventory/         # Ansible dynamic inventory (netbox.netbox.nb_inventory)
-├── discovery/         # Stage 6 Orb Agent config (agent.yaml, ssh_config, run_orb.sh) + 0-gap audit script
-├── reports/           # Dated CSV audit output (git-ignored; committed samples live in docs/examples/)
-├── docs/
-│   ├── design.md      # Full DC1 architecture, modeling decisions, stages & gates
-│   ├── demo-script.md # 3-4 minute demo video cue sheet
-│   ├── examples/      # Sample CSV outputs from the 3 Stage 5 audit playbooks
-│   └── images/        # SVG architecture/power diagrams & live NetBox screenshots
-├── .env.example       # Environment variable template (zero real secrets in Git)
-├── requirements.txt   # Python dependencies (pynetbox, ansible-core, openpyxl, requests, PyYAML, python-dotenv)
-└── requirements.yml   # Ansible Galaxy collection (netbox.netbox)
+DC-NetBox/
+├── data/             Source files: site, racks, Excel plan, cables, device types
+├── scripts/          Python that builds and checks the model
+├── playbooks/        Ansible reports and switch facts
+├── inventory/        NetBox as an Ansible inventory
+├── discovery/        Orb agent settings, and the comparison with the live switch
+├── plugins/          The Simulate Impact plugin, with its tests
+├── netbox_scripts/   Scripts that run inside NetBox
+├── docker/           Install and run NetBox, Diode and net3d
+└── docs/             Installation, design, security, and example reports
 ```
 
----
+## What is not here yet
 
-## Security
+- **VLANs and routing.** The data cables are physical links only.
+- **Network cables for most servers.** Four servers are cabled to switches. The others have no link to a switch.
+- **Live power readings.** Loads are planned values from NetBox, not measurements.
+- **High availability.** Everything runs on one server, and the backups are on it too.
+- **Automatic tests on GitHub.** `verify.sh` is run by hand, because it needs the live NetBox.
+- **A plugin instead of the custom scripts.** NetBox 4.7 marks custom scripts as deprecated, so Network Comparison and PDU outlet control have to move.
 
-- All tokens, OAuth2 client credentials, and switch SSH passwords live strictly in git-ignored `.env`, `docker/netbox-docker/env/*.env`, and `/opt/diode/`: none are ever committed to Git.
-- Diode's Network Discovery is restricted to `192.168.1.80-99`, so personal home-LAN devices are never scanned or published.
+## Read more
+
+- [Installation](docs/install.md): every step and command, in order
+- [Design](docs/design.md): the data model, the decisions behind it, and how each tool works
+- [Security](docs/SECURITY.md): where the secrets are kept, and what each tool may change
+- [Product](docs/PRODUCT.md): who it is for, and what it is not
+
+Secrets stay in files that Git ignores. The repository has only [placeholders](.env.example).
