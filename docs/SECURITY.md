@@ -4,7 +4,7 @@
 
 | Secret | Where it lives |
 | :--- | :--- |
-| NetBox API token, switch login | `.env` in the repo root |
+| NetBox API token, switch login, Diode client ID and secret of the Orb agent | `.env` in the repo root |
 | Database and Redis passwords, NetBox secret key and token pepper | `docker/netbox-docker/env/` |
 | Diode client credentials | `/opt/diode/` (outside the repo) and `docker/netbox-docker/env/` |
 

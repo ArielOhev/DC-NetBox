@@ -1,12 +1,21 @@
 """Load the power connections from NetBox, in a fixed number of queries."""
 
 from core.models import ObjectType
-from dcim.choices import PowerFeedStatusChoices, PowerOutletStatusChoices
-from dcim.models import DeviceBay, PowerFeed, PowerOutlet, PowerPort
+from dcim.choices import DeviceStatusChoices, PowerFeedStatusChoices, PowerOutletStatusChoices
+from dcim.models import Device, DeviceBay, PowerFeed, PowerOutlet, PowerPort
 from dcim.utils import decompile_path_node
 
 from .impact.engine import Topology
 from .impact.power import Inlet, Outlet, PowerTopology
+
+# Devices with one of these statuses neither supply nor use power. All others do,
+# also "staged" and "decommissioning", which are normally still switched on.
+INACTIVE_STATUSES = (
+    DeviceStatusChoices.STATUS_FAILED,
+    DeviceStatusChoices.STATUS_INVENTORY,
+    DeviceStatusChoices.STATUS_OFFLINE,
+    DeviceStatusChoices.STATUS_PLANNED,
+)
 
 
 def load_topology() -> Topology:
@@ -20,7 +29,7 @@ def load_topology() -> Topology:
 
 
 def _load_power() -> PowerTopology:
-    """Read ports, outlets, feeds and device bays with one query each."""
+    """Read ports, outlets, feeds, device bays and statuses with one query each."""
     outlet_type = ObjectType.objects.get_for_model(PowerOutlet).pk
     feed_type = ObjectType.objects.get_for_model(PowerFeed).pk
     active_feeds = set(
@@ -47,7 +56,7 @@ def _load_power() -> PowerTopology:
             Inlet(
                 id=pk,
                 device_id=device_id,
-                draw_w=(maximum if allocated is None else allocated) or 0,
+                draw_w=maximum if allocated is None else allocated,
                 outlet_ids=tuple(object_id for ct, object_id in far_end if ct == outlet_type),
                 has_feed=any(ct == feed_type and pk in active_feeds for ct, pk in far_end),
             )
@@ -69,4 +78,7 @@ def _load_power() -> PowerTopology:
             "installed_device_id", "device_id"
         )
     )
-    return PowerTopology(inlets=inlets, outlets=outlets, parents=parents)
+    inactive = frozenset(
+        Device.objects.filter(status__in=INACTIVE_STATUSES).values_list("pk", flat=True)
+    )
+    return PowerTopology(inlets=inlets, outlets=outlets, parents=parents, inactive=inactive)

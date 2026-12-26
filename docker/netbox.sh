@@ -20,6 +20,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NBD_DIR="${SCRIPT_DIR}/netbox-docker"   # git-ignored: upstream code and its env files with our secrets
 BACKUP_DIR="${SCRIPT_DIR}/backups"      # git-ignored: database dumps, kept only on this server
 BACKUPS_TO_KEEP=3
+IMAGE="dc-netbox-lab/netbox:plugins"    # built by "build", same name as in docker-compose.override.yml
 
 # Use sudo for docker only if the current user is not in the docker group yet.
 DOCKER=(docker)
@@ -88,6 +89,24 @@ sync_plugin_files() {
   cp -r "${SCRIPT_DIR}/../plugins" "${NBD_DIR}/plugins"
 }
 
+need_image() {
+  # Stops before plugins.py names a plugin that the image does not have yet (after
+  # a git pull, for example), because NetBox does not start in that case.
+  local missing
+  if ! missing="$("${DOCKER[@]}" run --rm --entrypoint /opt/netbox/venv/bin/python \
+    -v "${SCRIPT_DIR}/configuration/plugins.py:/tmp/plugins.py:ro" "${IMAGE}" -c '
+import importlib.util, runpy
+plugins = runpy.run_path("/tmp/plugins.py")["PLUGINS"]
+print(" ".join(p for p in plugins if importlib.util.find_spec(p) is None))')"; then
+    echo "The image ${IMAGE} is missing or broken. Run: ./docker/netbox.sh build" >&2
+    exit 1
+  fi
+  if [[ -n "${missing}" ]]; then
+    echo "The image ${IMAGE} does not have: ${missing}. Run: ./docker/netbox.sh build" >&2
+    exit 1
+  fi
+}
+
 build() {
   need_install
   sync_plugin_files
@@ -99,6 +118,7 @@ build() {
 
 up() {
   need_install
+  need_image
   sync_plugin_files
   cp "${SCRIPT_DIR}/docker-compose.override.yml" "${NBD_DIR}/docker-compose.override.yml"
   echo ">> Pulling images (first time takes a few minutes)"

@@ -22,7 +22,7 @@
               <td>{{ row.device.rack|linkify|placeholder }}</td>
               <td>{{ row.device.role }}</td>
               <td>{{ row.device.device_type }}</td>
-              {% if show_feeds %}<td>{{ row.device.parent_bay.device|linkify|placeholder }}</td>{% endif %}
+              {% if show_feeds %}<td>{{ row.parent|linkify|placeholder }}</td>{% endif %}
             </tr>
           {% endfor %}
         {% endif %}

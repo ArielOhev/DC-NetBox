@@ -33,14 +33,18 @@ class Command(BaseCommand):
     def handle(self, *args: object, **options: object) -> None:
         """Run the same code as the tab, and measure it."""
         names = set(options["devices"])
-        found = dict(Device.objects.filter(name__in=names).values_list("name", "pk"))
+        matches = Device.objects.filter(name__in=names).values_list("name", "pk")
+        found = dict(matches)
+        if len(matches) > len(found):
+            raise CommandError("More than one device has one of these names")
         if missing := names - found.keys():
             raise CommandError(f"No such device: {', '.join(sorted(missing))}")
 
         started = time.perf_counter()
         with CaptureQueriesContext(connection) as queries:
-            impact = simulate(load_topology(), found.values())
-            report = build_power_report(impact, Device.objects.all())
+            topology = load_topology()
+            impact = simulate(topology, found.values())
+            report = build_power_report(impact, topology.power, Device.objects.all())
         seconds = time.perf_counter() - started
 
         result = {

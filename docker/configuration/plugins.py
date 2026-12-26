@@ -22,12 +22,12 @@ PLUGINS_CONFIG = {
         "always_save_coordinates": True,
     },
     "netbox_impact_simulation": {
-        # Capacity in kW by device type slug, same values as
-        # scripts/rack_utilization_alert.py. None = not in the load table.
+        # Capacity in kW by device type slug. None = not in the load table.
+        # AP8886: 32A three-phase. AP8959EU3: 16A single-phase, 3700 VA.
         "capacity_kw": {
             "apc-galaxy-vl-200kva": 200,
             "apc-ap8886": 22,
-            "apc-ap8959eu3": 22,
+            "apc-ap8959eu3": 3.7,
             "starline-track-busway-400a": None,
         },
         "warning_percent": 80,
