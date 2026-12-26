@@ -27,7 +27,8 @@ sheet that cannot be applied leaves NetBox as it was. Cables that swap outlets
 with each other are refused: move one of them to a free outlet first.
 
 To undo a move, run it again with the previous version of the sheet:
---inventory takes the path of another copy of it.
+--inventory takes the path of another copy of it. Only the racks of the PDUs
+named with --move are then handled, so an old sheet cannot touch another rack.
 
 Usage (from the repo root, with the venv active):
     python scripts/create_server_power_cables.py
@@ -247,22 +248,27 @@ def main() -> None:
         "--move", action="append", default=[], metavar="PDU", help="move cables on this PDU"
     )
     parser.add_argument(
-        "--inventory", type=Path, default=INVENTORY_XLSX, help="read another copy of the sheet"
+        "--inventory", type=Path, help="read another copy of the sheet, only for racks in --move"
     )
     parser.add_argument("--dry-run", action="store_true", help="show changes, write nothing")
     args = parser.parse_args()
-    if not args.inventory.is_file():
+    if args.inventory and not args.inventory.is_file():
         fail(f"--inventory: no such file: {args.inventory}")
+    if args.inventory and not args.move:
+        fail("--inventory needs --move, to name the PDUs to change")
 
     nb = connect()
     if args.dry_run:
         print("Dry run: nothing is written to NetBox.")
 
-    rows = read_inventory_rows(args.inventory)
+    rows = read_inventory_rows(args.inventory or INVENTORY_XLSX)
     racks = {clean_rack_name(row["Rack Name"]) for row in rows}
     pdus = {f"{rack}-{side}-PDU" for rack in racks for side in ("left", "right")}
     if unknown := sorted(set(args.move) - pdus):
         fail(f"--move: no such PDU in the sheet: {', '.join(unknown)} (e.g. A01-left-PDU)")
+    if args.inventory:
+        chosen = {name.split("-")[0] for name in args.move}
+        rows = [row for row in rows if clean_rack_name(row["Rack Name"]) in chosen]
 
     counters = Counters()
     planned: list[Change | None] = []

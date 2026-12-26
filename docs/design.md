@@ -89,7 +89,7 @@ The consequence: `A01` and `A02` do not depend on a UPS or a busway. A simulated
 
 An `AP8886` has six banks of outlets, two on each phase, and each bank has its own 16A breaker (3,667 W). When one side of a rack fails, the PDU on the other side carries every device in full, so that is the load a bank must be able to take.
 
-In the racks with several servers (`A03`, `A05`-`A07`, `B02`, `B03`, `B05`-`B07`) the outlets in the inventory sheet spread the devices over L1, L2 and L3 as evenly as the devices allow. With one side failed, the fullest bank is at 68% (the UCS chassis in `B02`) and the others are at 57% or less. A device uses the same outlet number on the left and the right PDU. What remains uneven comes from the devices: a UCS chassis (2,500 W) is one load that cannot be split. The access switches in `A03`, `A07`, `B03` and `B07` have no power draw in NetBox and count as 0 W; they are on L1, which has the lowest load in those racks.
+In the racks with several servers (`A03`, `A05`-`A07`, `B02`, `B03`, `B05`-`B07`) and in `B01` the outlets in the inventory sheet spread the devices over L1, L2 and L3 as evenly as the devices allow. With one side failed, the fullest bank is at 68% (the UCS chassis in `B01` and in `B02`) and the others are at 57% or less. A device uses the same outlet number on the left and the right PDU. What remains uneven comes from the devices: a UCS chassis (2,500 W) is one load that cannot be split, and it needs a C19 outlet. The access switches in `A03`, `A07`, `B03` and `B07` have no power draw in NetBox and count as 0 W; they are on L1, which has the lowest load in those racks.
 
 To change the balance, edit the outlet columns in the sheet and run the script for the PDUs that changed, first with `--dry-run`:
 
@@ -97,7 +97,7 @@ To change the balance, edit the outlet columns in the sheet and run the script f
 python scripts/create_server_power_cables.py --move A03-left-PDU --move A03-right-PDU --dry-run
 ```
 
-To undo it, run the same command with the sheet from before the change:
+To undo it, run the same command with the sheet from before the change. With `--inventory` the script handles only the racks of the PDUs in `--move`:
 
 ```bash
 git show <commit>:data/Inventory/DC1_ROW_A_B_Inventory_Plan-v1.xlsx > /tmp/previous.xlsx
